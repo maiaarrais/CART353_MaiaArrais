@@ -424,7 +424,7 @@ test("walking cadence follows ground distance and reduced motion stays still", a
   assert.equal(run("walkingPose(33,0).liftRight"), 0);
   assert(run("walkingPose(33,0).liftLeft") > 0);
   assert(run("walkingPose(99,0).liftRight") > 0);
-  run('staff[0].role="floor";updateTeamMotion(0.1)');
+  run('staff[0].role="floor";staff[0].scene={x:900,y:500};updateTeamMotion(0.1)');
   assert(run("staff[0].scene.walkDistance") > 0);
   const distance = run("staff[0].scene.walkDistance");
   run("updateTeamMotion(0)");
@@ -1218,4 +1218,157 @@ test("rear-facing guests use one intact seated illustration grounded to the chai
     null,
     "two-person seating keeps its existing artwork"
   );
+});
+
+test("workers cross paths without touching and all reach their destinations", async () => {
+  const { run } = await game();
+  run(`cafe.tables=0;customers=[];
+    managerActor={scene:{x:850,y:490},goal:{x:850,y:490}};
+    staff=[
+      {speed:1,scene:{x:380,y:340},goal:{x:700,y:340}},
+      {speed:1,scene:{x:700,y:340},goal:{x:380,y:340}},
+      {speed:1,scene:{x:540,y:280},goal:{x:540,y:470}}
+    ];
+    teamDestination=(member)=>member.goal;
+    globalThis.closestWorkers=Infinity;
+    for(let frame=0;frame<240;frame++) {
+      updateTeamMotion(.05);
+      for(let i=0;i<staff.length;i++)for(let j=i+1;j<staff.length;j++) {
+        closestWorkers=Math.min(closestWorkers,Math.hypot(staff[i].scene.x-staff[j].scene.x,staff[i].scene.y-staff[j].scene.y));
+      }
+    }`);
+  assert(run("closestWorkers") >= 29.99, "workers keep space while crossing");
+  assert.equal(run("staff.every(m=>m.scene.arrived)"), true, "no worker gets stuck yielding");
+});
+
+test("walking keeps feet clear of furniture, counter, plants and record cabinet", async () => {
+  const { run } = await game();
+  run(`cafe.tables=6;customers=[];staff=[{speed:1,scene:{x:890,y:340}}];
+    managerActor={scene:{x:890,y:490}};
+    globalThis.blockedSteps=0;
+    for(let table=0;table<6;table++) {
+      staff[0].job={kind:'clean',table,stage:'table'};
+      for(let frame=0;frame<400;frame++) {
+        updateTeamMotion(.05);
+        if(!navigationFloor().open(staff[0].scene))blockedSteps++;
+        if(staff[0].scene.arrived)break;
+      }
+      if(!staff[0].scene.arrived)throw Error('Could not reach table '+table);
+    }`);
+  assert.equal(run("blockedSteps"), 0);
+  assert.equal(run("navigationFloor().open({x:925,y:265})"), false, "record cabinet is solid");
+  assert.equal(run("navigationFloor().open({x:600,y:215})"), false, "counter is solid");
+  assert.equal(run("navigationFloor().open({x:755,y:235})"), false, "entrance plant is solid");
+});
+
+test("workers separate after loading an overlapping position and cannot tunnel at a large time step", async () => {
+  const { run } = await game();
+  run(`cafe.tables=0;customers=[];managerActor={scene:{x:850,y:490},goal:{x:850,y:490}};
+    staff=[{speed:1,scene:{x:400,y:350},goal:{x:650,y:350}},
+      {speed:1,scene:{x:400,y:350},goal:{x:400,y:450}}];
+    teamDestination=(member)=>member.goal;
+    for(let frame=0;frame<100;frame++)updateTeamMotion(.05);`);
+  assert.equal(run("staff.every(m=>m.scene.arrived)"), true);
+  run(`staff=[{speed:1,scene:{x:400,y:350},goal:{x:650,y:350}},
+    {speed:1,scene:{x:520,y:350},goal:{x:520,y:350}}];updateTeamMotion(1);`);
+  assert(
+    run("Math.hypot(staff[0].scene.x-staff[1].scene.x,staff[0].scene.y-staff[1].scene.y)") >= 29.99
+  );
+});
+
+test("guests go around a stopped worker and entry parties file in separately", async () => {
+  const { run } = await game();
+  run(`cafe.tables=0;customers=[];
+    staff=[{scene:{x:500,y:350}}];managerActor={scene:{x:850,y:490}};
+    seatCustomer('student',{name:'Walker',drink:'tea'},0);
+    customers[0].x=400;customers[0].y=326;
+    globalThis.closestGuest=Infinity;globalThis.guestArrived=false;
+    for(let frame=0;frame<240;frame++) {
+      guestArrived=moveGuestTo(customers[0],{x:650,y:326},.05,110);
+      closestGuest=Math.min(closestGuest,Math.hypot(customers[0].x-500,customers[0].y+24-350));
+      if(guestArrived)break;
+    }`);
+  assert(run("closestGuest") >= 29.99);
+  assert.equal(run("guestArrived"), true, "the guest passes the worker instead of waiting forever");
+  run(`customers=[];staff=[];
+    for(let i=0;i<4;i++)seatCustomer('social',{name:'Guest '+i,drink:'tea'},0);
+    globalThis.arrivedGuests=new Set();
+    for(let frame=0;frame<400;frame++)for(let i=0;i<customers.length;i++) {
+      if(arrivedGuests.has(i))continue;
+      if(moveGuestTo(customers[i],{x:350+i*60,y:400},.05,110))arrivedGuests.add(i);
+    }`);
+  assert.equal(run("arrivedGuests.size"), 4, "guests sharing the door can all enter");
+  assert.equal(
+    run(
+      `customers.every((a,i)=>customers.slice(i+1).every(b=>Math.hypot(a.x-b.x,a.y-b.y)>=29.99))`
+    ),
+    true
+  );
+});
+
+test("three workers can collect drinks at the same counter and finish their deliveries", async () => {
+  const { run } = await game();
+  run(`staff=[
+    {name:'Juno',speed:1.3,energy:100,rest:0,cd:0,role:'floor'},
+    {name:'Rue',speed:1.1,energy:100,rest:0,cd:0,role:'floor'},
+    {name:'Kai',speed:1.1,energy:100,rest:0,cd:0,role:'floor'}
+  ];
+  for(let table=0;table<3;table++) {
+    const c=seatCustomer('regular',{name:'Guest '+table,drink:'tea'},table,{state:'waiting'});
+    c.x=c.targetX;c.y=c.targetY;
+    tickets.push({id:c.id,drink:'tea',state:'ready',price:5});
+  }
+  globalThis.counterSpacing=Infinity;
+  for(let frame=0;frame<400 && tickets.length;frame++) {
+    updateTeamMotion(.05);updateStaff(.05);
+    for(let i=0;i<staff.length;i++)for(let j=i+1;j<staff.length;j++)
+      counterSpacing=Math.min(counterSpacing,Math.hypot(staff[i].scene.x-staff[j].scene.x,staff[i].scene.y-staff[j].scene.y));
+  }`);
+  assert(run("counterSpacing") >= 29.99, "counter pickup positions stay separate");
+  assert.equal(run("customers.filter(c=>c.state==='drinking').length"), 3);
+  assert.equal(run("tickets.length"), 0, "all reserved drinks are delivered");
+});
+
+test("a nearby character cannot trap a worker between its feet and the first grid point", async () => {
+  const { run } = await game();
+  run(`cafe.tables=0;customers=[];
+    managerActor={scene:{x:850,y:490},goal:{x:850,y:490}};
+    staff=[{speed:1,scene:{x:439.56,y:255.71},goal:{x:315,y:280}},
+      {speed:1,scene:{x:424.02,y:230.05},goal:{x:424.02,y:230.05}}];
+    teamDestination=member=>member.goal;
+    globalThis.gridSpacing=Infinity;
+    for(let frame=0;frame<160;frame++) {
+      updateTeamMotion(.05);
+      gridSpacing=Math.min(gridSpacing,Math.hypot(staff[0].scene.x-staff[1].scene.x,staff[0].scene.y-staff[1].scene.y));
+    }`);
+  assert.equal(run("staff[0].scene.arrived"), true);
+  assert(run("gridSpacing") >= 29.99);
+});
+
+test("the full team starts on separate floor positions in a fully furnished café", async () => {
+  const { run } = await game();
+  run(
+    `cafe.tables=6;customers=[];managerActor={};staff=[0,1,2].map(i=>({name:'Worker '+i,speed:1,role:'floor'}));updateTeamMotion(.01)`
+  );
+  assert.equal(run("[...staff,managerActor].every(m=>navigationFloor().open(m.scene))"), true);
+  assert.equal(
+    run(
+      `(()=>{const people=[...staff,managerActor];return people.every((a,i)=>people.slice(i+1).every(b=>Math.hypot(a.scene.x-b.scene.x,a.scene.y-b.scene.y)>=29.99))})()`
+    ),
+    true
+  );
+});
+
+test("moving a seated party lets guests leave their old chairs before entering the new ones", async () => {
+  const { run } = await game();
+  run(`staff=[];managerActor={scene:{x:890,y:340}};
+    const c=seatCustomer('regular',{name:'Mover',drink:'tea'},0,{state:'waiting'});
+    c.x=c.targetX;c.y=c.targetY;movePartyTo(c.id,1);
+    globalThis.movedGuest=false;
+    for(let frame=0;frame<400;frame++) {
+      movedGuest=moveGuestTo(c,{x:c.targetX,y:c.targetY},.05,110);
+      if(movedGuest)break;
+    }`);
+  assert.equal(run("movedGuest"), true);
+  assert.equal(run("customers[0].table"), 1);
 });

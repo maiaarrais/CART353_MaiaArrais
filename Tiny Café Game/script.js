@@ -1,6 +1,4 @@
-
 // SAVED CAFÉ
-
 
 const openingStock = { cups: 12, milk: 6, pastries: 5 };
 const supplyPacks = {
@@ -1155,9 +1153,7 @@ function showMission() {
   } Neighbourhood rating: ★ ${cafe.rating.toFixed(1)}.`;
 }
 
-
 // SCREENS AND SHOP
-
 
 function showScreen(name) {
   if (cafe.lives <= 0 && ["scenario", "setup", "play"].includes(name)) name = "gameOver";
@@ -1297,9 +1293,7 @@ document.getElementById("music").oninput = function () {
   updateSetup();
 };
 
-
 // CUSTOMER TYPES
-
 
 const customerTypes = {
   student: {
@@ -1509,6 +1503,23 @@ for (const [name, crop] of Object.entries(tableSeatedArtwork)) {
   };
 }
 
+// Align the occupied chair artwork with the height of the empty chair.
+const occupiedSeatArtwork = {
+  student: [121, 14, 300, 707],
+  social: [643, 20, 300, 701],
+  regular: [1181, 12, 307, 709],
+  regular2: [1738, 17, 305, 704]
+};
+for (const [name, crop] of Object.entries(occupiedSeatArtwork)) {
+  sceneAssets[`${name}Occupied`] = {
+    file: "occupied-seats.png",
+    crop,
+    character: true,
+    optional: true,
+    chairTop: (286 - crop[1]) / crop[3]
+  };
+}
+
 const staffActionArtwork = [
   [
     [48, 23, 209, 475],
@@ -1634,9 +1645,7 @@ const assetsReady = Promise.all(
   )
 );
 
-
 // GAME VARIABLES
-
 
 const canvas = document.getElementById("cafeCanvas");
 const ctx = canvas.getContext("2d");
@@ -3548,7 +3557,6 @@ function drawProblems(context) {
   }
 }
 
-
 // REQUESTS INBOX & RESERVATION BOARD
 
 // small decisions with knock-on effects. Each one touches a system
@@ -4276,9 +4284,7 @@ function leaveCustomer(customer) {
   updateCustomerControls();
 }
 
-
 // CUSTOMER BEHAVIOR
-
 
 function addLink(a, b, kind, text) {
   links.push({ a, b, kind });
@@ -4980,9 +4986,7 @@ function updateCustomers(dt) {
   customers = customers.filter((c) => c.state !== "gone");
 }
 
-
 // CLICK INTERACTIONS
-
 
 function canvasPoint(event) {
   const rect = canvas.getBoundingClientRect();
@@ -5755,7 +5759,8 @@ function drawCafe(target = canvas, preview = false) {
           context.restore();
         });
     for (const chair of artwork.chairs.filter((chair) => chair.foreground)) {
-      drawChair(table, chair, context);
+      if (preview || !occupiedSeatAt(index, artwork.chairs.indexOf(chair)))
+        drawChair(table, chair, context);
     }
     drawSeatingGhosts(context, seatingPreview, index, true);
     if (!preview)
@@ -5763,7 +5768,8 @@ function drawCafe(target = canvas, preview = false) {
         .filter((c) => c.table === index && artwork.chairs[c.seatIndex]?.foreground && isSeated(c))
         .forEach((c) => drawCustomerBody(c, context));
     for (const chair of artwork.chairs.filter((chair) => chair.foreground)) {
-      drawChair(table, chair, context, true);
+      if (preview || !occupiedSeatAt(index, artwork.chairs.indexOf(chair)))
+        drawChair(table, chair, context, true);
     }
     context.textAlign = "center";
     context.fillStyle = "#3d3025";
@@ -6100,7 +6106,48 @@ function seatedMotion(c) {
   };
 }
 
+function occupiedSeatGeometry(customer) {
+  if (!isSeated(customer) && customer.state !== "preview") return null;
+  const art = tableArtwork(customer.table);
+  const chair = art.chairs[customer.seatIndex ?? 0];
+  if (!chair?.foreground || art.name !== "table") return null;
+  const name =
+    customer.type === "regular" && characterVariant(customer.name) ? "regular2" : customer.type;
+  const asset = sceneAssets[`${name}Occupied`];
+  if (!asset?.image?.width) return null;
+  const empty = sceneAssets[chair.asset || "chair"];
+  const chairHeight = (chair.width * empty.crop[3]) / empty.crop[2];
+  const height = chairHeight / (1 - asset.chairTop);
+  const width = (height * asset.crop[2]) / asset.crop[3];
+  const table = tablePositions[customer.table];
+  return {
+    asset,
+    width,
+    height,
+    left: table.x + chair.x + chair.width / 2 - width / 2,
+    top: table.y + chair.y - height * asset.chairTop,
+    floor: table.y + chair.y + chairHeight
+  };
+}
+function occupiedSeatAt(table, seatIndex) {
+  return customers.some(
+    (customer) =>
+      customer.table === table &&
+      customer.seatIndex === seatIndex &&
+      isSeated(customer) &&
+      occupiedSeatGeometry(customer)
+  );
+}
+
 function guestBounds(c) {
+  const occupied = occupiedSeatGeometry(c);
+  if (occupied)
+    return {
+      left: occupied.left - 5,
+      right: occupied.left + occupied.width + 5,
+      top: occupied.top - 5,
+      bottom: occupied.floor + 5
+    };
   const pose = seatedPose(c);
   const geometry = seatedGeometry(pose.name, pose.height, pose.view);
   const asset = sceneAssets[pose.name];
@@ -6121,6 +6168,18 @@ function drawCustomerBody(c, context) {
   if (selectedCustomer === c.id || carried)
     drawCircle(c.x, c.y, 24, carried ? "#f4d183" : "#fffaf3", context);
   if (isSeated(c) || c.state === "preview") {
+    const occupied = occupiedSeatGeometry(c);
+    if (occupied) {
+      context.drawImage(
+        occupied.asset.image,
+        ...occupied.asset.crop,
+        occupied.left,
+        occupied.top,
+        occupied.width,
+        occupied.height
+      );
+      return;
+    }
     const pose = seatedPose(c);
     drawSeatedCharacter(
       pose.name,
@@ -6151,10 +6210,10 @@ function drawCustomerBody(c, context) {
 
 function staffHome(member, index) {
   if (index < 0) return { x: 890, y: 340 };
-  if (member.rest > 0) return { x: 910, y: 245 + index * 40 };
+  if (member.rest > 0) return { x: 875, y: 290 + index * 40 };
   return member.role === "floor"
-    ? { x: 565 + index * 45, y: 230 }
-    : { x: 390 + index * 65, y: 215 };
+    ? { x: 565 + index * 45, y: 250 }
+    : { x: 390 + index * 45, y: 240 };
 }
 
 function tableServicePoint(index) {
@@ -6164,128 +6223,272 @@ function tableServicePoint(index) {
 }
 
 function teamDestination(member, index) {
+  const service = (table) => {
+    const point = tableServicePoint(table);
+    return { x: point.x, y: point.y + (index < 0 ? 60 : [0, 30, -30][index] || 0) };
+  };
+  const counter = { x: 465 + (index < 0 ? 3 : index) * 35, y: 240 };
   const task = index < 0 ? managerTask : member.assignment;
   const problem = problems.find((p) => p.id === task?.problemId);
   if (problem) {
     const guest = findCustomer(problem.customerId);
-    if (problem.table != null || guest) return tableServicePoint(problem.table ?? guest.table);
-    return { x: 525, y: 215 };
+    if (problem.table != null || guest) return service(problem.table ?? guest.table);
+    return counter;
   }
   if (index < 0 && task?.kind === "restock") return { x: 820, y: 230 };
   const job = member.job;
-  if (job) return job.stage === "pickup" ? { x: 525, y: 215 } : tableServicePoint(job.table);
+  if (job) return job.stage === "pickup" ? counter : service(job.table);
   return staffHome(member, index);
 }
 
-// Find an aisle route around the purchased furniture. When a service point is
-// obstructed, stop at the nearest reachable floor tile instead of cutting through it.
-function staffWalkPath(from, destination) {
-  const step = 10,
-    columns = 97,
-    rows = 33;
-  const point = (id) => ({
-    x: 20 + (id % columns) * step,
-    y: 210 + Math.floor(id / columns) * step
-  });
-  const furniture = tablePositions.slice(0, cafe.tables).map(tableFootprint);
-  const open = Array.from({ length: columns * rows }, (_, id) => {
-    const p = point(id);
-    return !furniture.some(
-      (bounds) =>
-        p.x > bounds.left - 4 &&
-        p.x < bounds.right + 4 &&
-        p.y > bounds.top - 4 &&
-        p.y < bounds.bottom + 4
+const characterSpacing = 30;
+const furnitureClearance = 8;
+let floorNavigation = null;
+
+function navigationFloor() {
+  const signature = JSON.stringify(tablePositions.slice(0, cafe.tables));
+  if (floorNavigation?.signature === signature) return floorNavigation;
+  const furniture = [
+    ...tablePositions.slice(0, cafe.tables).map(tableFootprint),
+    { left: 365, right: 535, top: 0, bottom: 213 },
+    { left: 535, right: 745, top: 0, bottom: 225 },
+    { left: 738, right: 777, top: 190, bottom: 246 },
+    { left: 901, right: 953, top: 220, bottom: 280 },
+    { left: 39, right: 85, top: 92, bottom: 119 },
+    { left: 302, right: 339, top: 98, bottom: 121 },
+    { left: 34, right: 76, top: 365, bottom: 414 },
+    { left: 32, right: 76, top: 472, bottom: 518 },
+    { left: 904, right: 963, top: 473, bottom: 518 }
+  ];
+  const point = (id) => ({ x: 50 + (id % 181) * 5, y: 130 + Math.floor(id / 181) * 5 });
+  const open = (p) =>
+    p.x >= 50 &&
+    p.x <= 950 &&
+    p.y >= 130 &&
+    p.y <= 510 &&
+    !furniture.some(
+      (b) =>
+        p.x > b.left - furnitureClearance &&
+        p.x < b.right + furnitureClearance &&
+        p.y > b.top - furnitureClearance &&
+        p.y < b.bottom + furnitureClearance
     );
-  });
+  const ids = Array.from({ length: 181 * 77 }, (_, id) => id).filter((id) => open(point(id)));
+  floorNavigation = { signature, furniture, point, open, ids, cells: new Set(ids) };
+  return floorNavigation;
+}
+
+// Positions refer to feet, so people can pass behind each other in the room.
+function movingObstacles(actor) {
+  const people = [...staff, managerActor].filter((member) => member !== actor && member.scene);
+  return [
+    ...people.map((member) => member.scene),
+    ...customers
+      .filter((guest) => guest !== actor && ["walking", "leaving"].includes(guest.state))
+      .map((guest) => ({ x: guest.x, y: guest.y + 24 }))
+  ];
+}
+
+function clearFloorSegment(a, b, obstacles = []) {
+  const floor = navigationFloor();
+  const samples = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+  for (let i = 1; i <= samples; i++) {
+    const p = { x: a.x + ((b.x - a.x) * i) / samples, y: a.y + ((b.y - a.y) * i) / samples };
+    if (!floor.open(p)) return false;
+    if (
+      obstacles.some((other) => {
+        const before = Math.hypot(a.x - other.x, a.y - other.y);
+        const after = Math.hypot(p.x - other.x, p.y - other.y);
+        return after < characterSpacing - 0.01 && after < before - 0.001;
+      })
+    )
+      return false;
+  }
+  return true;
+}
+
+// Search the floor grid, then remove corners only when the whole segment is clear.
+function staffWalkPath(from, destination, obstacles = []) {
+  const floor = navigationFloor(),
+    { point, cells } = floor;
   const nearest = (target, ids) =>
     ids.reduce((best, id) => {
       const p = point(id),
         b = point(best);
-      return Math.hypot(p.x - target.x, p.y - target.y) < Math.hypot(b.x - target.x, b.y - target.y)
+      return (p.x - target.x) ** 2 + (p.y - target.y) ** 2 <
+        (b.x - target.x) ** 2 + (b.y - target.y) ** 2
         ? id
         : best;
     });
-  const available = open.flatMap((value, id) => (value ? [id] : []));
-  if (!available.length) return [{ ...from }];
-  const start = nearest(from, available),
-    queue = [start],
-    previous = new Map([[start, null]]);
-  for (let i = 0; i < queue.length; i++) {
-    const id = queue[i],
-      x = id % columns,
-      y = Math.floor(id / columns);
-    const neighbors = [
-      x > 0 ? id - 1 : -1,
-      x + 1 < columns ? id + 1 : -1,
-      y > 0 ? id - columns : -1,
-      y + 1 < rows ? id + columns : -1
-    ];
-    for (const next of neighbors)
-      if (next >= 0 && open[next] && !previous.has(next)) {
-        previous.set(next, id);
-        queue.push(next);
+  if (!floor.ids.length) return [{ ...from }];
+  let start = nearest(from, floor.ids);
+  if (floor.open(from)) {
+    const nearby = [];
+    const column = Math.round((from.x - 50) / 5),
+      row = Math.round((from.y - 130) / 5);
+    for (let y = row - 3; y <= row + 3; y++)
+      for (let x = column - 3; x <= column + 3; x++) {
+        const id = y * 181 + x;
+        if (x >= 0 && x < 181 && cells.has(id) && clearFloorSegment(from, point(id), obstacles))
+          nearby.push(id);
       }
+    if (!nearby.length) return [{ ...from }];
+    start = nearest(from, nearby);
   }
-  const end = nearest(destination, queue),
-    path = [];
-  for (let id = end; id != null; id = previous.get(id)) path.push(point(id));
-  const route = path.reverse();
-  const clear = (a, b) => {
-    const length = Math.hypot(b.x - a.x, b.y - a.y);
-    const samples = Math.max(1, Math.ceil(length / 3));
-    for (let i = 0; i <= samples; i++) {
-      const x = a.x + ((b.x - a.x) * i) / samples,
-        y = a.y + ((b.y - a.y) * i) / samples;
-      if (
-        furniture.some(
-          (bounds) =>
-            x > bounds.left - 4 &&
-            x < bounds.right + 4 &&
-            y > bounds.top - 4 &&
-            y < bounds.bottom + 4
-        )
-      )
-        return false;
-    }
-    return true;
+  const blockers = obstacles.map((other) => ({
+    ...other,
+    radiusSquared:
+      Math.max(
+        0,
+        Math.min(characterSpacing + 2, Math.hypot(from.x - other.x, from.y - other.y)) - 0.001
+      ) ** 2
+  }));
+  const occupied = (p) =>
+    blockers.some((other) => (p.x - other.x) ** 2 + (p.y - other.y) ** 2 < other.radiusSquared);
+  const candidates = obstacles.length ? floor.ids.filter((id) => !occupied(point(id))) : floor.ids;
+  const target = nearest(destination, candidates.length ? candidates : [start]);
+  const targetPoint = point(target);
+  const estimate = (id) => {
+    const p = point(id);
+    return (Math.abs(p.x - targetPoint.x) + Math.abs(p.y - targetPoint.y)) / 5;
   };
-  const smooth = [route[0]];
+  const heap = [];
+  const push = (entry) => {
+    let i = heap.length;
+    heap.push(entry);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent].score <= entry.score) break;
+      heap[i] = heap[parent];
+      i = parent;
+    }
+    heap[i] = entry;
+  };
+  const pop = () => {
+    const first = heap[0],
+      last = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      while (i * 2 + 1 < heap.length) {
+        let child = i * 2 + 1;
+        if (child + 1 < heap.length && heap[child + 1].score < heap[child].score) child++;
+        if (last.score <= heap[child].score) break;
+        heap[i] = heap[child];
+        i = child;
+      }
+      heap[i] = last;
+    }
+    return first;
+  };
+  const previous = new Map([[start, null]]),
+    costs = new Map([[start, 0]]);
+  const visited = new Set();
+  push({ id: start, score: estimate(start) });
+  let end = start;
+  while (heap.length) {
+    const { id } = pop();
+    if (visited.has(id)) continue;
+    visited.add(id);
+    if (estimate(id) < estimate(end)) end = id;
+    if (id === target) {
+      end = id;
+      break;
+    }
+    const x = id % 181;
+    for (const next of [x > 0 ? id - 1 : -1, x < 180 ? id + 1 : -1, id - 181, id + 181]) {
+      if (!cells.has(next) || visited.has(next) || occupied(point(next))) continue;
+      const cost = costs.get(id) + 1;
+      if (cost >= (costs.get(next) ?? Infinity)) continue;
+      costs.set(next, cost);
+      previous.set(next, id);
+      push({ id: next, score: cost + estimate(next) });
+    }
+  }
+  const path = [];
+  for (let id = end; id != null; id = previous.get(id)) path.push(point(id));
+  const route = path.reverse(),
+    smooth = [route[0]];
   for (let i = 0; i < route.length - 1; ) {
     let next = route.length - 1;
-    while (next > i + 1 && !clear(route[i], route[next])) next--;
+    while (next > i + 1 && !clearFloorSegment(route[i], route[next], obstacles)) next--;
     smooth.push(route[next]);
     i = next;
   }
   return smooth;
 }
 
-// Guests use the same clear aisles as staff, then step into their own chair.
+// Guests use the aisles, with an opening into their own chair at the end.
 function moveGuestTo(guest, destination, dt, speed) {
   if (dt <= 0) return false;
   const key = `${destination.x}:${destination.y}`;
-  if (guest.walkTarget !== key) {
+  const obstacles = movingObstacles(guest);
+  guest.repathIn = Math.max(0, (guest.repathIn || 0) - dt);
+  const route = () => {
+    const start = { x: guest.x, y: guest.y + 24 };
+    const target = { x: destination.x, y: destination.y + 24 };
+    guest.departureTable = navigationFloor()
+      .furniture.slice(0, cafe.tables)
+      .findIndex(
+        (box) =>
+          start.x > box.left - furnitureClearance &&
+          start.x < box.right + furnitureClearance &&
+          start.y > box.top - furnitureClearance &&
+          start.y < box.bottom + furnitureClearance
+      );
+    guest.walkPath = staffWalkPath(start, target, obstacles);
+    guest.walkPath.push(target);
+    guest.repathIn = 0.3;
+    guest.walkPathVersion = 2;
+  };
+  if (guest.walkTarget !== key || guest.walkPathVersion !== 2) {
     guest.walkTarget = key;
-    guest.walkPath = staffWalkPath(
-      { x: guest.x, y: guest.y + 24 },
-      { x: destination.x, y: destination.y + 24 }
-    ).map((p) => ({ x: p.x, y: p.y - 24 }));
-    guest.walkPath.push({ ...destination });
-  }
+    route();
+  } else if (guest.blocked && guest.repathIn <= 0) route();
+  guest.blocked = false;
   let travel = speed * dt;
+  const floor = navigationFloor();
   while (travel > 0 && guest.walkPath.length) {
+    const from = { x: guest.x, y: guest.y + 24 };
     const next = guest.walkPath[0],
-      dx = next.x - guest.x,
-      dy = next.y - guest.y;
+      dx = next.x - from.x,
+      dy = next.y - from.y;
     const distance = Math.hypot(dx, dy);
     if (distance < 0.01) {
       guest.walkPath.shift();
       continue;
     }
-    const amount = Math.min(travel, distance);
+    const amount = Math.min(travel, distance, 2);
+    const candidate = {
+      x: from.x + (dx / distance) * amount,
+      y: from.y + (dy / distance) * amount
+    };
+    if (floor.open(from)) guest.departureTable = -1;
+    const chairAccess = guest.walkPath.length === 1;
+    const solid = floor.furniture.some((box, index) => {
+      if (
+        index < cafe.tables &&
+        ((chairAccess && index === guest.table) || index === guest.departureTable)
+      )
+        return false;
+      return (
+        candidate.x > box.left - furnitureClearance &&
+        candidate.x < box.right + furnitureClearance &&
+        candidate.y > box.top - furnitureClearance &&
+        candidate.y < box.bottom + furnitureClearance
+      );
+    });
+    const person = obstacles.some((other) => {
+      const before = Math.hypot(from.x - other.x, from.y - other.y);
+      const after = Math.hypot(candidate.x - other.x, candidate.y - other.y);
+      return after < characterSpacing - 0.01 && after < before - 0.001;
+    });
+    if (solid || person) {
+      guest.blocked = true;
+      break;
+    }
     if (Math.abs(dx) > 0.5) guest.walkFacing = Math.sign(dx);
-    guest.x += (dx / distance) * amount;
-    guest.y += (dy / distance) * amount;
+    guest.x = candidate.x;
+    guest.y = candidate.y - 24;
     guest.walkDistance = (guest.walkDistance || 0) + amount;
     travel -= amount;
     if (amount >= distance) guest.walkPath.shift();
@@ -6293,22 +6496,59 @@ function moveGuestTo(guest, destination, dt, speed) {
   return guest.walkPath.length === 0;
 }
 
+function clearStandingPosition(preferred, obstacles) {
+  const floor = navigationFloor();
+  let best = null,
+    distance = Infinity;
+  for (const id of floor.ids) {
+    const p = floor.point(id);
+    if (obstacles.some((other) => Math.hypot(p.x - other.x, p.y - other.y) < characterSpacing + 2))
+      continue;
+    const next = (p.x - preferred.x) ** 2 + (p.y - preferred.y) ** 2;
+    if (next < distance) {
+      best = p;
+      distance = next;
+    }
+  }
+  return best || preferred;
+}
+
 function moveTeamMember(member, index, dt) {
+  if (dt <= 0) return;
   const destination = teamDestination(member, index);
   const scene = (member.scene ||= {
-    ...staffHome(member, index),
+    ...clearStandingPosition(staffHome(member, index), movingObstacles(member)),
     moving: false,
     arrived: false,
     facing: 1
   });
   const key = `${destination.x}:${destination.y}`;
-  if (scene.destination !== key) {
+  const floor = navigationFloor();
+  const obstacles = movingObstacles(member);
+  if (!floor.open(scene)) {
+    const safe = clearStandingPosition(scene, obstacles);
+    scene.x = safe.x;
+    scene.y = safe.y;
+    scene.destination = null;
+  }
+  scene.repathIn = Math.max(0, (scene.repathIn || 0) - dt);
+  if (scene.destination !== key || scene.floorSignature !== floor.signature) {
     scene.destination = key;
-    scene.path = staffWalkPath(scene, destination);
+    scene.floorSignature = floor.signature;
+    scene.goal = staffWalkPath(scene, destination).at(-1);
+    scene.path = staffWalkPath(scene, scene.goal, obstacles);
     scene.tripStartedAt = scene.walkDistance || 0;
     scene.arrived = false;
+    scene.repathIn = 0.25;
+  } else if (
+    !scene.arrived &&
+    scene.repathIn <= 0 &&
+    (!scene.path.length || !clearFloorSegment(scene, scene.path[0], obstacles))
+  ) {
+    scene.path = staffWalkPath(scene, scene.goal, obstacles);
+    scene.repathIn = 0.25;
   }
-  let travel = Math.max(0, dt) * staffWalkSpeed * (member.speed || 1);
+  let travel = dt * staffWalkSpeed * (member.speed || 1);
   scene.moving = false;
   while (travel > 0 && scene.path.length) {
     const next = scene.path[0],
@@ -6319,28 +6559,35 @@ function moveTeamMember(member, index, dt) {
       scene.path.shift();
       continue;
     }
-    const amount = Math.min(travel, distance);
+    const amount = Math.min(travel, distance, 2);
+    const candidate = {
+      x: scene.x + (dx / distance) * amount,
+      y: scene.y + (dy / distance) * amount
+    };
+    if (!clearFloorSegment(scene, candidate, obstacles)) break;
     if (Math.abs(dx) > 0.1) scene.facing = Math.sign(dx);
-    scene.x += (dx / distance) * amount;
-    scene.y += (dy / distance) * amount;
+    scene.x = candidate.x;
+    scene.y = candidate.y;
     scene.walkDistance = (scene.walkDistance || 0) + amount;
     scene.moving = true;
     travel -= amount;
     if (amount >= distance) scene.path.shift();
   }
-  scene.arrived = scene.path.length === 0;
+  scene.arrived = Math.hypot(scene.x - scene.goal.x, scene.y - scene.goal.y) < 0.5;
   scene.moving = scene.moving && !scene.arrived;
-  let remaining = 0;
-  let previous = scene;
+  let remaining = 0,
+    previous = scene;
   for (const point of scene.path) {
     remaining += Math.hypot(point.x - previous.x, point.y - previous.y);
     previous = point;
   }
-  scene.walkWeight = Math.min(
-    1,
-    Math.max(0, (scene.walkDistance || 0) - (scene.tripStartedAt || 0)) / 18,
-    remaining / 24
-  );
+  scene.walkWeight = scene.moving
+    ? Math.min(
+        1,
+        Math.max(0, (scene.walkDistance || 0) - (scene.tripStartedAt || 0)) / 18,
+        remaining / 24
+      )
+    : 0;
 }
 
 function updateTeamMotion(dt) {
@@ -7299,7 +7546,6 @@ function renderResultGoals(mission, satisfaction) {
 }
 
 // END OF DAY
-
 
 function endDay() {
   if (!running) return;
