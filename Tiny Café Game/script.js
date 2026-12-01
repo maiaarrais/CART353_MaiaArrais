@@ -37,7 +37,7 @@ const startingCafe = {
   trend: null // today's neighbourhood trend: { day, id }
 };
 
-// Capture pristine defaults before the live café can change nested objects.
+// Keep a copy of the starting values for new games.
 const freshCafeTemplate = JSON.stringify(startingCafe);
 let lastLifeChange = 0;
 let cafe;
@@ -64,7 +64,7 @@ cafe.successfulShifts = Math.max(
   Math.floor(Number(cafe.successfulShifts) || 0)
 );
 
-// Sound is a player preference, separate from the simulated room volume.
+// Muting audio does not change how room noise affects customers.
 cafe.audioMuted = cafe.audioMuted === true;
 const cafeAudio = window.createCafeAudio?.({ muted: cafe.audioMuted }) || {
   unlock() {},
@@ -134,8 +134,7 @@ function saveGame() {
   }
 }
 
-// Staff are paid for a booked shift. Experience belongs to each employee,
-// so old saves and new hires both start fairly at the entry wage.
+// Pay staff per shift and track experience separately for each employee.
 let shiftPayroll = [];
 function completedShifts(member) {
   return Math.max(0, Math.floor(Number(member.shifts) || 0));
@@ -240,7 +239,7 @@ async function toggleFullscreen() {
   }
 }
 
-// The room owns its HUD and drawers; the browser page only holds the wordmark and hearts.
+// Put game controls inside the room; leave the title and lives above it.
 function closeSceneDrawer() {
   document.getElementById("sceneStage").dataset.drawer = "";
   for (const name of ["attention", "team", "journal"]) {
@@ -293,8 +292,7 @@ function startNewGame() {
   showScreen("scenario");
 }
 
-// Keep the café and active shift in one localStorage record. This makes wage
-// reservation, stock spending and the resumable simulation one atomic write.
+// Save the café and current shift together so pay, stock and orders stay in sync.
 function captureShift() {
   return {
     version: 1,
@@ -572,7 +570,7 @@ function renderResumeOption() {
 }
 
 function restoreShift(snapshot) {
-  // Detach the restored objects from the last saved snapshot before they mutate.
+  // Copy saved objects before changing them.
   const state = JSON.parse(JSON.stringify(snapshot.state));
   ({
     customers,
@@ -632,8 +630,8 @@ function restoreShift(snapshot) {
         : cafe.rep[type]
     ])
   );
-  // Ticket identity is shared by the tray, service queue and each staff job.
-  // JSON duplicates objects; reconnect them so delivery still serves exactly once.
+  // The tray, order queue and staff jobs share order references.
+  // Restore those references after loading JSON to avoid duplicate deliveries.
   staff.forEach((member) => {
     if (!member.job) return;
     if (member.job.ticketIds)
@@ -1331,7 +1329,7 @@ const customerTypes = {
   }
 };
 
-// All scene positions use the room's original proportions, independent of screen DPI.
+// Use the original room coordinates at every screen resolution.
 const sceneSize = { width: 1000, height: 542 };
 // Staggered furniture groups leave a central service aisle and the door clear.
 // Small variations give each café its own arrangement, saved across reloads.
@@ -1406,11 +1404,11 @@ function createTableLayout(random = Math.random) {
   }
   return layoutAnchors.map((p) => ({ ...p }));
 }
-// Initialized after asset metadata, used by every scene and interaction.
+// Set up positions after the artwork dimensions are available.
 let tablePositions;
 
 const entrance = { x: 820, y: 238 };
-// Use the machine already painted into the room; overlaying another duplicates it.
+// The background already includes the coffee machine.
 const coffeeMachineArea = { x: 475, y: 67, width: 98, height: 57 };
 
 function tableArtwork(index) {
@@ -1464,8 +1462,7 @@ const sceneAssets = {
   manager: { file: "Manager.png", character: true, crop: [795, 150, 469, 1760] }
 };
 
-// Purpose-drawn poses share their source sheets. Seat and foot anchors keep
-// different silhouettes aligned without stretching or cutting up their anatomy.
+// Use seat and foot positions to align seated poses with their chairs.
 const seatedArtwork = {
   student: [110, 12, 253, 444],
   social: [548, 21, 252, 432],
@@ -1506,6 +1503,24 @@ for (const [name, crop] of Object.entries(tableSeatedArtwork)) {
     optional: true,
     anchorX: 0.5,
     anchorY: name.endsWith("Back") ? 0.76 : 0.7
+  };
+}
+
+// Rear-facing guests and chairs are one illustration. Its backrest-to-floor
+// span matches the empty chair so the feet reach the floor.
+const occupiedSeatArtwork = {
+  student: [121, 14, 300, 707],
+  social: [643, 20, 300, 701],
+  regular: [1181, 12, 307, 709],
+  regular2: [1738, 17, 305, 704]
+};
+for (const [name, crop] of Object.entries(occupiedSeatArtwork)) {
+  sceneAssets[`${name}Occupied`] = {
+    file: "occupied-seats.png",
+    crop,
+    character: true,
+    optional: true,
+    chairTop: (286 - crop[1]) / crop[3]
   };
 }
 
@@ -3551,9 +3566,7 @@ function drawProblems(context) {
 // --------------------
 // REQUESTS INBOX & RESERVATION BOARD
 // --------------------
-// Requests are small decisions with knock-on effects. Each one touches a system
-// that already exists (music, staff energy, tables, the room's mix of people),
-// so the consequences surface through the neighbour effects and reputation.
+// Requests affect music, staff energy, seating and customer reputation.
 
 let requests = [];
 let reservations = [];
@@ -3928,7 +3941,7 @@ function renderBoard() {
     rows.join("") || '<p class="muted empty">No active bookings</p>';
 }
 
-// Cheap per-frame updates that never rebuild the buttons under the player's cursor.
+// Update timers without replacing buttons while the player is using them.
 function tickDesk() {
   requests.forEach((r) => {
     const bar = document.getElementById(`rq-t-${r.id}`);
@@ -3955,10 +3968,8 @@ document.getElementById("inboxList").addEventListener("click", (event) => {
 // --------------------
 // DAY PHASES, NEIGHBOURHOOD TRENDS & REVIEWS
 // --------------------
-// The day moves through three phases that reshape who walks in. A trend, known
-// from the morning brief, pushes the whole neighbourhood in one direction.
-// Customers then write reviews built from what actually happened to them, and
-// the resulting rating nudges how busy the café is tomorrow.
+// Time of day and neighbourhood trends affect arrivals.
+// Reviews change the rating and the next day's visitor count.
 
 const trends = [
   {
@@ -4290,7 +4301,7 @@ function addLink(a, b, kind, text) {
   }
 }
 
-// One pure rule serves both the live simulation and the seating forecast.
+// Use the same calculation for customer behaviour and seating forecasts.
 function neighbourEffect(a, b) {
   if (a.partyId != null && a.partyId === b.partyId) return null;
   if (Math.hypot(a.x - b.x, a.y - b.y) > 270) return null;
@@ -4625,7 +4636,7 @@ function trackNeighbourEpisodes(effects, dt) {
     if (emergenceClock - flash.at >= 2.6) connectionFlashes.delete(key);
 }
 
-// Record an observed improvement after an actual seating or quiet intervention.
+// Record mood improvements after moving guests or reducing noise.
 function noteNeighbourRelief(before, action, followUp) {
   const previous = distractionPressure(before);
   const current = distractionPressure(neighbourLinks());
@@ -4658,7 +4669,7 @@ function noteNeighbourRelief(before, action, followUp) {
   }
 }
 
-// Short room cues explain observed relationships without adding another objective.
+// Show how nearby guests affect each other.
 function emergenceIcon(kind) {
   const paths = {
     student:
@@ -4910,8 +4921,7 @@ function applyNeighborEffects(inside, dt) {
     } else a.boost = b.boost = effect.boost;
     addLink(a, b, kind, text);
   }
-  // Nearby conversation remains meaningful, but four people at one table
-  // cannot multiply the same distraction into an instant unhappy departure.
+  // Limit combined neighbour effects so a full table does not drain mood too quickly.
   for (const { guest, positive, negative } of moodRates.values())
     guest.happiness += (Math.min(1.6, positive) + Math.max(-2.5, negative)) * dt;
   return effects;
@@ -5264,8 +5274,7 @@ function drawChair(table, chair, context, backOnly = false) {
   if (backOnly) {
     const asset = sceneAssets[chair.asset || "chair"];
     const height = (chair.width * asset.crop[3]) / asset.crop[2];
-    // Only the wooden backrest and its two near posts occlude the guest.
-    // The cushion and far legs were already painted underneath their body.
+    // Draw the backrest and front posts over the guest; the seat is already behind them.
     context.beginPath();
     context.rect(0, 0, chair.width, height * 0.24);
     for (const points of [
@@ -5461,7 +5470,7 @@ function withAlpha(hex, a) {
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
-// A crisp floor marker stays readable against the painted wood.
+// Draw a floor marker around the selected table.
 function drawTableGlow(context, table, artwork, color, strong) {
   const bounds = tableFootprint(table, artwork);
   const rx = (bounds.right - bounds.left) / 2 + 8;
@@ -5617,7 +5626,7 @@ setupCanvasEl.addEventListener("click", (event) => {
   setTimeout(updateSetupPreview, 1450);
 });
 
-// Purchases have a visible home in both the shop preview and the live room.
+// Show purchased upgrades in the shop and during play.
 function drawRoomUpgrades(context) {
   context.save();
   context.strokeStyle = "#49372e";
@@ -5755,7 +5764,8 @@ function drawCafe(target = canvas, preview = false) {
           context.restore();
         });
     for (const chair of artwork.chairs.filter((chair) => chair.foreground)) {
-      drawChair(table, chair, context);
+      if (preview || !occupiedSeatAt(index, artwork.chairs.indexOf(chair)))
+        drawChair(table, chair, context);
     }
     drawSeatingGhosts(context, seatingPreview, index, true);
     if (!preview)
@@ -5763,7 +5773,8 @@ function drawCafe(target = canvas, preview = false) {
         .filter((c) => c.table === index && artwork.chairs[c.seatIndex]?.foreground && isSeated(c))
         .forEach((c) => drawCustomerBody(c, context));
     for (const chair of artwork.chairs.filter((chair) => chair.foreground)) {
-      drawChair(table, chair, context, true);
+      if (preview || !occupiedSeatAt(index, artwork.chairs.indexOf(chair)))
+        drawChair(table, chair, context, true);
     }
     context.textAlign = "center";
     context.fillStyle = "#3d3025";
@@ -5914,7 +5925,7 @@ function updateSetupPreview() {
 }
 
 // Draw complete seated artwork around the chair cushion. A missing sheet uses
-// the intact original sprite, so fallback artwork never gets squashed into legs.
+// the original sprite at its normal proportions.
 function seatedGeometry(name, height, view = "side") {
   const asset = sceneAssets[`${name}${view === "table" ? "Table" : ""}Seated`];
   if (!asset?.image?.width) return null;
@@ -5945,7 +5956,7 @@ function drawSeatedCharacter(
   context.save();
   context.translate(x, seatY);
   if (mirrored) context.scale(-1, 1);
-  // Almost imperceptible breathing around the hips, with no oscillating limbs.
+  // Add a small breathing movement around the hips.
   context.rotate(motion.sway || 0);
   context.drawImage(
     asset.image,
@@ -5958,8 +5969,7 @@ function drawSeatedCharacter(
   context.restore();
 }
 
-// A two-leg cutout rig keeps the head and apron stable. Distance sets the
-// stride, so pausing, changing pace and arriving never produce in-place skating.
+// Animate each leg using distance walked. Keep the head and apron steady.
 function walkingPose(distance = 0, phase = 0, weight = 1) {
   if (reducedSceneMotion) return { stride: 0, liftLeft: 0, liftRight: 0, bob: 0 };
   const strength = Math.max(0, Math.min(1, weight));
@@ -6020,7 +6030,7 @@ function drawCharacter(
     context.drawImage(asset.image, 0, 0, sw, sh, -width / 2, -height, width, height);
   } else {
     // Below the apron/trouser seam, each leg pivots independently. Rendering
-    // the torso last covers the attachment; there is no whole-body rocking.
+    // the torso last covers the joints.
     const seam = name.startsWith("barista") ? 0.7 : 0.65;
     const legHeight = height * (1 - seam);
     // Carrying poses include a tray beside the body. Their image centre is
@@ -6100,7 +6110,48 @@ function seatedMotion(c) {
   };
 }
 
+function occupiedSeatGeometry(customer) {
+  if (!isSeated(customer) && customer.state !== "preview") return null;
+  const art = tableArtwork(customer.table);
+  const chair = art.chairs[customer.seatIndex ?? 0];
+  if (!chair?.foreground || art.name !== "table") return null;
+  const name =
+    customer.type === "regular" && characterVariant(customer.name) ? "regular2" : customer.type;
+  const asset = sceneAssets[`${name}Occupied`];
+  if (!asset?.image?.width) return null;
+  const empty = sceneAssets[chair.asset || "chair"];
+  const chairHeight = (chair.width * empty.crop[3]) / empty.crop[2];
+  const height = chairHeight / (1 - asset.chairTop);
+  const width = (height * asset.crop[2]) / asset.crop[3];
+  const table = tablePositions[customer.table];
+  return {
+    asset,
+    width,
+    height,
+    left: table.x + chair.x + chair.width / 2 - width / 2,
+    top: table.y + chair.y - height * asset.chairTop,
+    floor: table.y + chair.y + chairHeight
+  };
+}
+function occupiedSeatAt(table, seatIndex) {
+  return customers.some(
+    (customer) =>
+      customer.table === table &&
+      customer.seatIndex === seatIndex &&
+      isSeated(customer) &&
+      occupiedSeatGeometry(customer)
+  );
+}
+
 function guestBounds(c) {
+  const occupied = occupiedSeatGeometry(c);
+  if (occupied)
+    return {
+      left: occupied.left - 5,
+      right: occupied.left + occupied.width + 5,
+      top: occupied.top - 5,
+      bottom: occupied.floor + 5
+    };
   const pose = seatedPose(c);
   const geometry = seatedGeometry(pose.name, pose.height, pose.view);
   const asset = sceneAssets[pose.name];
@@ -6121,6 +6172,18 @@ function drawCustomerBody(c, context) {
   if (selectedCustomer === c.id || carried)
     drawCircle(c.x, c.y, 24, carried ? "#f4d183" : "#fffaf3", context);
   if (isSeated(c) || c.state === "preview") {
+    const occupied = occupiedSeatGeometry(c);
+    if (occupied) {
+      context.drawImage(
+        occupied.asset.image,
+        ...occupied.asset.crop,
+        occupied.left,
+        occupied.top,
+        occupied.width,
+        occupied.height
+      );
+      return;
+    }
     const pose = seatedPose(c);
     drawSeatedCharacter(
       pose.name,
@@ -6609,7 +6672,7 @@ function drawTeamMember(member, index, context, preview = false) {
   }
 }
 
-// Action poses have a quiet approach, contact and release instead of a perpetual shake.
+// Move into the action, hold contact, then return to the resting pose.
 const smoothAction = (value) => {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);
@@ -6720,7 +6783,7 @@ function drawTray(context, x, y, drinksOnTray) {
 function drawWorkerActivity(member, index, position, activity, context) {
   const { x, y, moving, artwork } = position;
   const illustrated = artwork && artwork !== (index < 0 ? "manager" : staffSprite(member));
-  // Drinks stay level while walking and stay attached to their actual carrier.
+  // Keep drinks level and positioned on the worker's tray.
   const carried = workerCarriedTickets(member, index);
   if (carried.length && illustrated) {
     carried.slice(0, 3).forEach((ticket, slot) => {
@@ -7019,7 +7082,7 @@ function drawCustomers() {
       (c.repeatPending && remainingVisit(c) <= 5);
     const lowMood = c.happiness < 50;
     const ready = ticket && ["ready", "carried"].includes(ticket.state);
-    // Calm, served guests keep only the expression on their actual face.
+    // Hide status icons for calm guests who have been served.
     if (lowMood || selected) {
       const faceX = c.x - 32,
         faceY = c.y + 1;
@@ -7056,7 +7119,7 @@ function drawCustomers() {
     ctx.font = "17px sans-serif";
     if (c.waterFeedback > 0) ctx.fillText("💧", bubbleX, bubbleY + 6);
     else if (waiting && showBubble) {
-      // Brewing remains visible as a small filling cup, without a speech bubble.
+      // Show brewing progress as a filling cup.
       const fill = !ticket
         ? 0
         : brewing

@@ -1,4 +1,4 @@
-/* Play is one framed room. Only the café name and run hearts sit outside it. */
+/* Room frame, with the title and lives above it. */
 #play {
   width: calc(100% - 24px);
   max-width: none;
@@ -98,7 +98,7 @@
     10px system-ui,
     sans-serif;
 }
-/* Small enamel tabs replace the oversized imitation wood buttons. */
+/* Enamel control buttons. */
 #play button {
   border: 1px solid #a89473;
   border-radius: 8px;
@@ -222,7 +222,7 @@
   border-color: #59633d;
   background: #e5e9cf;
 }
-/* Every secondary surface opens inside the room and scrolls on its own. */
+/* Scrollable panels inside the room. */
 #play .scene-drawer {
   position: absolute;
   z-index: 5;
@@ -630,7 +630,7 @@
   font-size: 12px;
   line-height: 1.5;
 }
-/* Relationship cues remain part of the room and give way to active work. */
+/* Customer relationship markers. */
 #play .room-story {
   position: absolute;
   z-index: 4;
@@ -963,7 +963,7 @@
   height: 20px;
 }
 
-/* Playback stays inside the café controls and never changes room noise rules. */
+/* Audio controls. Muting does not affect customer noise levels. */
 .sound-toggle {
   display: inline-flex;
   align-items: center;

@@ -1,5 +1,5 @@
-// Original procedural café score and foley. No recordings or network requests.
-// Audio has its own clock and noise seed so it never changes simulation randomness.
+// Generate music and café sounds with Web Audio.
+// Keep audio timing and random values separate from gameplay.
 window.createCafeAudio = function ({ muted = false } = {}) {
   let context = null;
   let master, musicBus, effectsBus, machineGain;
@@ -124,7 +124,7 @@ window.createCafeAudio = function ({ muted = false } = {}) {
         machineGain.connect(effectsBus);
         machine.start();
       }
-      // Called from pointer/keyboard input, never from an autoplay timer.
+      // Start audio after a click or key press.
       if (context.state === "suspended") context.resume().catch(() => {});
     } catch {
       failed = true;
@@ -152,7 +152,7 @@ window.createCafeAudio = function ({ muted = false } = {}) {
     }
     const now = context.currentTime;
     if (!nextBeat || nextBeat < now - 0.2) nextBeat = now + 0.03;
-    // Schedule only a fraction of a second ahead, so controls respond quickly.
+    // Schedule a short time ahead so sound controls respond quickly.
     while (nextBeat < now + 0.16) {
       const phrase = Math.floor(beat / 8) % chords.length;
       const chord = chords[phrase];

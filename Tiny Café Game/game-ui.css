@@ -1,4 +1,4 @@
-/* The room's cream, olive and dark ink carry through every game surface. */
+/* Shared cream, olive and brown colours. */
 :root {
   background: #e9dbc4;
   --button-edge: #453627;
@@ -446,7 +446,7 @@ button:active:not(:disabled) {
 #message {
   font-size: 11px;
 }
-/* Wide room, compact HUD, and an independent board for incoming requests. */
+/* Room layout, status bar and request board. */
 #play {
   padding-top: 14px;
 }
@@ -797,7 +797,7 @@ button:active:not(:disabled) {
     transition: none;
   }
 }
-/* The logo cup is part of the sign, rather than the room's background image. */
+/* Coffee cup on the title sign. */
 .welcome-sign > img {
   position: static;
   flex: 0 0 auto;
@@ -809,7 +809,7 @@ button:active:not(:disabled) {
   transform: none;
   opacity: 1;
 }
-/* Keep each live supply easy to scan in the counter drawer. */
+/* Counter supply counts. */
 .counter-tab-content:has(.visual-supply) {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

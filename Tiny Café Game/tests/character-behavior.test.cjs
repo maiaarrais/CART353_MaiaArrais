@@ -1060,8 +1060,8 @@ test("four-person guests use opposing front and rear poses while two-person seat
   );
 });
 
-test("foreground cushions stay behind seated bodies while wooden chair backs remain in front", async () => {
-  const { run, paint } = await game();
+test("missing occupied-seat artwork retains the layered chair fallback", async () => {
+  const { run, paint } = await game({ missing: ["occupied-seats.png"] });
   run(`cafe.tables=1;for(let i=0;i<4;i++){
     const c=seatCustomer('social',{name:'Guest',drink:'tea'},0,{seatIndex:i,state:'drinking'});
     c.x=c.targetX;c.y=c.targetY;
@@ -1166,5 +1166,56 @@ test("one starting barista can win ordinary first shifts across varied arrival p
   assert(
     wins >= 9,
     `${wins}/12 first shifts won with simple seating, supplies and problem handling`
+  );
+});
+
+test("rear-facing guests use one intact seated illustration grounded to the chair floor", async () => {
+  const { run, paint } = await game();
+  run(`cafe.tables=1;for(let i=0;i<4;i++){
+    const c=seatCustomer('social',{name:'Guest',drink:'tea'},0,{seatIndex:i,state:'drinking'});
+    c.x=c.targetX;c.y=c.targetY;
+  }`);
+  for (const seat of [2, 3]) {
+    const geometry = JSON.parse(
+      run(
+        `JSON.stringify((()=>{const g=occupiedSeatGeometry(customers[${seat}]);return {top:g.top,height:g.height,floor:g.floor,width:g.width,aspect:g.asset.crop[2]/g.asset.crop[3]}})())`
+      )
+    );
+    assert(
+      Math.abs(geometry.top + geometry.height - geometry.floor) < 1e-9,
+      "the illustration reaches the chair's floor line"
+    );
+    assert(
+      Math.abs(geometry.width / geometry.height - geometry.aspect) < 1e-9,
+      "the person and chair keep their original proportions"
+    );
+    assert.equal(run(`occupiedSeatAt(0,${seat})`), true);
+    const body = run("sceneAssets.socialOccupied.image");
+    paint.length = 0;
+    run(`drawCustomerBody(customers[${seat}],ctx)`);
+    assert.equal(
+      paint.filter((item) => item.image === body).length,
+      1,
+      "one complete illustration, without separate leg segments"
+    );
+  }
+  paint.length = 0;
+  run("drawCafe()");
+  const empty = run("sceneAssets.chairBack.image");
+  assert.equal(
+    paint.filter((item) => item.image === empty).length,
+    0,
+    "occupied seats cannot paint a second chair over the guest"
+  );
+  assert.equal(
+    run("occupiedSeatGeometry(customers[0])"),
+    null,
+    "far-side poses stay separate from the tabletop"
+  );
+  run("seatCustomer('student',{name:'Noor',drink:'tea'},1,{seatIndex:0,state:'drinking'})");
+  assert.equal(
+    run("occupiedSeatGeometry(customers[4])"),
+    null,
+    "two-person seating keeps its existing artwork"
   );
 });
