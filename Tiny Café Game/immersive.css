@@ -977,3 +977,88 @@
 .sound-toggle[aria-pressed="true"] {
   opacity: 0.7;
 }
+
+/* Board filters and the short seating prompt. */
+#play .board-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #e8dcc5;
+}
+#play .board-filters button {
+  padding: 9px 3px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+  color: #62513e;
+}
+#play .board-filters button[aria-pressed="true"] {
+  background: #68734c;
+  color: #fff8e7;
+}
+#play .board-filters span:not(:empty) {
+  font-weight: 700;
+}
+#play .board-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #77664f;
+  margin: 10px 0 14px;
+}
+#play .attention-panel .drawer-heading {
+  position: sticky;
+  top: -14px;
+  z-index: 1;
+  padding: 8px 0;
+  background: #fff5df;
+}
+#play .seating-prompt {
+  position: absolute;
+  z-index: 4;
+  top: 82px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 36px);
+  padding: 10px 12px;
+  border: 1px solid #a7ad88;
+  border-radius: 12px;
+  background: #fff8e9f5;
+  box-shadow: 0 3px 12px #38291d22;
+}
+#play .seating-prompt span {
+  display: grid;
+  gap: 3px;
+}
+#play .seating-prompt strong {
+  color: #4e5938;
+  font-size: 14px;
+}
+#play .seating-prompt small {
+  color: #6b614e;
+  font-size: 12px;
+}
+#play .seating-prompt button {
+  min-height: 36px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+#play .scene-stage[data-drawer="attention"] .seating-prompt {
+  display: none;
+}
+@media (max-width: 620px) {
+  #play .seating-prompt {
+    top: 66px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  #play .seating-prompt span {
+    flex: 1 1 180px;
+  }
+}

@@ -132,10 +132,10 @@ async function game({
   const run = (code) => vm.runInContext(code, sandbox);
   await run("assetsReady");
   if (autoStart) await run("startDay()");
-  const dispatch = async (surface, type) => {
+  const dispatch = async (surface, type, event = {}) => {
     for (const callback of (surface === "window" ? windowListeners : documentListeners).get(type) ||
       [])
-      callback({});
+      callback(event);
     await Promise.resolve();
   };
   return { run, draws, paint, elements, dispatch, audioCalls, saved: () => persisted };
@@ -395,7 +395,7 @@ test("new game clears progression, wages, inventory, team and upgrades with fres
   assert.equal(run("cafe.stock.milk"), 6, "subsequent resets never mutate pristine defaults");
 });
 
-test("room drawers are exclusive and selecting a party preserves the seating board", async () => {
+test("room drawers are exclusive and choosing a party opens seating in the room", async () => {
   const { run, elements } = await game();
   run('toggleSceneDrawer("team")');
   assert.equal(elements.get("teamDrawer").hidden, false);
@@ -407,6 +407,9 @@ test("room drawers are exclusive and selecting a party preserves the seating boa
   run(
     'waitingParties=[{id:1,who:{name:"Noor"},size:1,type:"regular",wait:12}];openFocus("waiting",1)'
   );
+  assert.equal(elements.get("attentionDrawer").hidden, true);
+  assert.equal(elements.get("seatingPrompt").hidden, false);
+  run("showSeatingOptions()");
   assert.equal(elements.get("attentionDrawer").hidden, false);
   assert.equal(elements.get("seatingPlanner").hidden, false);
 });
@@ -1371,4 +1374,46 @@ test("moving a seated party lets guests leave their old chairs before entering t
     }`);
   assert.equal(run("movedGuest"), true);
   assert.equal(run("customers[0].table"), 1);
+});
+
+test("board categories show one task list and close on outside press or Escape", async () => {
+  const { run, elements, dispatch } = await game();
+  run("toggleSceneDrawer('attention');setBoardFilter('requests')");
+  assert.equal(elements.get("boardWaitingSection").hidden, true);
+  assert.equal(elements.get("boardRequestsSection").hidden, false);
+  assert.equal(elements.get("boardProblemsSection").hidden, true);
+  assert.equal(elements.get("boardBookingsSection").hidden, true);
+  await dispatch("document", "pointerdown", { target: { closest: () => ({}) } });
+  assert.equal(
+    elements.get("attentionDrawer").hidden,
+    false,
+    "clicking inside keeps the list usable"
+  );
+  await dispatch("document", "pointerdown", { target: { closest: () => null } });
+  assert.equal(elements.get("attentionDrawer").hidden, true);
+  run("toggleSceneDrawer('attention')");
+  await dispatch("document", "keydown", { key: "Escape", preventDefault() {} });
+  assert.equal(
+    elements.get("attentionDrawer").hidden,
+    true,
+    "Escape also works with no selected item"
+  );
+});
+
+test("seating finishes in the room and expired parties clear the seating prompt", async () => {
+  const { run, elements } = await game();
+  run(`waitingParties=[{id:91,who:{name:'Noor',drink:'tea'},size:2,type:'regular',wait:12}];
+    toggleSceneDrawer('attention');openFocus('waiting',91)`);
+  assert.equal(elements.get("attentionDrawer").hidden, true);
+  assert.equal(elements.get("seatingPrompt").hidden, false);
+  run("seatWaiting(91,0)");
+  assert.equal(run("customers.length"), 2);
+  assert.equal(run("focus.kind"), "none");
+  assert.equal(elements.get("seatingPrompt").hidden, true);
+  assert.equal(elements.get("sceneActionPanel").hidden, true);
+  run(
+    `waitingParties=[{id:92,who:{name:'Ben'},size:1,type:'regular',wait:1}];openFocus('waiting',92);updateWaiting(2)`
+  );
+  assert.equal(run("focus.kind"), "none");
+  assert.equal(elements.get("seatingPrompt").hidden, true);
 });

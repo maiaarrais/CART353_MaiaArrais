@@ -238,7 +238,8 @@ async function toggleFullscreen() {
   }
 }
 
-// The room owns its HUD and drawers; the browser page only holds the wordmark and hearts.
+// Keep controls inside the room, with the title and lives above it.
+let boardFilter = "guests";
 function closeSceneDrawer() {
   document.getElementById("sceneStage").dataset.drawer = "";
   for (const name of ["attention", "team", "journal"]) {
@@ -254,8 +255,88 @@ function toggleSceneDrawer(name) {
   document.getElementById("sceneStage").dataset.drawer = name;
   document.getElementById(`${name}Drawer`).hidden = false;
   document.getElementById(`${name}Toggle`).setAttribute("aria-expanded", "true");
+  if (name === "attention") {
+    setBoardFilter(
+      waitingParties.some((p) => p.wait < 7)
+        ? "guests"
+        : problems.some((p) => !p.assigned)
+          ? "room"
+          : waitingParties.length
+            ? "guests"
+            : requests.length
+              ? "requests"
+              : "guests"
+    );
+  }
 }
+function setBoardFilter(name) {
+  if (!["guests", "requests", "room"].includes(name)) return;
+  boardFilter = name;
+  document.getElementById("attentionDrawer").scrollTop = 0;
+  updateBoardView();
+}
+
+function customerNeedsAttention(c) {
+  return (
+    isSeated(c) &&
+    ((c.state === "waiting" && c.timer / c.patience > 0.55) ||
+      (c.repeatPending && remainingVisit(c) <= 5) ||
+      c.happiness < 50 ||
+      (c.type === "social" && !(c.quietFor > 0) && c.table !== quietTable && noise > 5))
+  );
+}
+
+function updateBoardView() {
+  const planning = focus.kind === "waiting" && waitingParties.some((p) => p.id === focus.id);
+  const bookings = activeBookings();
+  const concerns = new Set(customers.filter(customerNeedsAttention).map((c) => c.partyId)).size;
+  const counts = {
+    guests: waitingParties.length + bookings.length,
+    requests: requests.length,
+    room: problems.filter((p) => !p.assigned).length + concerns
+  };
+  for (const [name, count] of Object.entries(counts)) {
+    const id = name[0].toUpperCase() + name.slice(1);
+    document
+      .getElementById(`board${id}`)
+      .setAttribute("aria-pressed", String(boardFilter === name));
+    document.getElementById(`board${id}Count`).textContent = count || "";
+  }
+  document.getElementById("boardFilters").hidden = !!planning;
+  document.getElementById("boardHint").hidden = !!planning;
+  document.getElementById("boardHint").textContent = {
+    guests: "Choose a party, then a highlighted table.",
+    requests: "Choose a request to answer it.",
+    room: "Choose a problem to handle it."
+  }[boardFilter];
+  document.getElementById("boardWaitingSection").hidden = planning || boardFilter !== "guests";
+  document.getElementById("boardBookingsSection").hidden =
+    planning || boardFilter !== "guests" || (!bookings.length && !liveAct);
+  document.getElementById("boardRequestsSection").hidden = planning || boardFilter !== "requests";
+  document.getElementById("boardProblemsSection").hidden = planning || boardFilter !== "room";
+  document.getElementById("boardConcernsSection").hidden =
+    planning || boardFilter !== "room" || !concerns;
+}
+
+function showGuestList() {
+  openFocus("none");
+  toggleSceneDrawer("attention");
+  setBoardFilter("guests");
+}
+
+function showSeatingOptions() {
+  if (focus.kind !== "waiting" || !waitingParties.some((p) => p.id === focus.id)) return;
+  closeSceneDrawer();
+  document.getElementById("sceneStage").dataset.drawer = "attention";
+  document.getElementById("attentionDrawer").hidden = false;
+  document.getElementById("attentionToggle").setAttribute("aria-expanded", "true");
+  updateBoardView();
+  document.getElementById("seatingPlannerTitle").setAttribute("tabindex", "-1");
+  document.getElementById("seatingPlannerTitle").focus();
+}
+
 function updateAttentionBadge() {
+  updateBoardView();
   const count =
     waitingParties.length + requests.length + problems.filter((p) => !p.assigned).length;
   document.getElementById("attentionCount").textContent = count;
@@ -3793,6 +3874,7 @@ function resolveRequest(id, accepted, expired = false) {
     document.getElementById("gameMessage").textContent;
   renderInbox();
   renderBoard();
+  if (focus.kind === "request" && focus.id === id) openFocus("none");
   updateCustomerControls();
 }
 
@@ -3890,6 +3972,7 @@ function reservationText(r) {
 }
 
 function renderInbox() {
+  updateBoardView();
   document.getElementById("inboxCount").textContent = requests.length || "";
   document.getElementById("inboxList").innerHTML =
     requests
@@ -3912,6 +3995,7 @@ function renderInbox() {
 }
 
 function renderBoard() {
+  updateBoardView();
   const rows = activeBookings().map(
     (r) =>
       /* HTML */ `<button
@@ -5165,12 +5249,26 @@ canvas.addEventListener("lostpointercapture", () => {
   if (guestDrag) cancelGuestDrag();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !guestDrag?.active && focus.kind !== "none") openFocus("none");
+  if (event.key === "Escape" && !guestDrag?.active) {
+    const drawer = document.getElementById("sceneStage").dataset.drawer;
+    if (drawer) document.getElementById(`${drawer}Toggle`).focus();
+    if (drawer || focus.kind !== "none") {
+      openFocus("none");
+      closeSceneDrawer();
+      event.preventDefault();
+    }
+  }
   if (event.key === "Escape" && guestDrag) {
     suppressCanvasClick = guestDrag.active;
     cancelGuestDrag();
     event.preventDefault();
   }
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (!document.getElementById("sceneStage").dataset.drawer) return;
+  if (event.target?.closest(".scene-drawer, #attentionToggle, #teamToggle, #journalToggle")) return;
+  closeSceneDrawer();
 });
 
 canvas.addEventListener("click", (event) => {
@@ -7987,7 +8085,7 @@ function seatWaiting(id, table) {
       table + 1
     }. Each guest needs a drink.`
   );
-  openFocus("table", table);
+  openFocus("none");
   renderWaiting();
 }
 
@@ -8029,6 +8127,7 @@ function updateWaiting(dt) {
       addEvent(`${p.who.name}'s party of ${p.size} left the waiting list.`, true);
     });
   waitingParties = waitingParties.filter((p) => p.wait > 0);
+  if (focus.kind === "waiting" && !waitingParties.some((p) => p.id === focus.id)) openFocus("none");
   renderWaiting();
 }
 
@@ -8299,11 +8398,6 @@ function drinkStatus(customer) {
 function openFocus(kind, id = null) {
   if (!running) return;
   closeSceneDrawer();
-  if (kind === "waiting") {
-    document.getElementById("attentionDrawer").hidden = false;
-    document.getElementById("sceneStage").dataset.drawer = "attention";
-    document.getElementById("attentionToggle").setAttribute("aria-expanded", "true");
-  }
   const changed = focus.kind !== kind || focus.id !== id;
   focus = { kind, id };
   if (changed) {
@@ -8316,6 +8410,7 @@ function openFocus(kind, id = null) {
   if (changed) document.querySelector(".more-actions").open = false;
   document.getElementById("focusControls").dataset.key = "";
   updateCustomerControls();
+  if (kind === "waiting") document.getElementById("seatingOptionsToggle").focus();
 }
 
 function updateCarryingBanner() {
@@ -8438,6 +8533,17 @@ function updateFocusPanel() {
   const detail = document.getElementById("serviceHelp");
   const seated = customers.filter(stillInside);
   const planningParty = focus.kind === "waiting" && waitingParties.find((p) => p.id === focus.id);
+  const prompt = document.getElementById("seatingPrompt");
+  prompt.hidden = !planningParty;
+  if (planningParty) {
+    document.getElementById("seatingPromptName").textContent =
+      `${planningParty.who.name} · ${planningParty.size} guests`;
+    document.getElementById("seatingPromptHelp").textContent = availableTables(planningParty.size)
+      .length
+      ? "Choose a highlighted table."
+      : "No table available. Clear a table or cancel.";
+  }
+  updateBoardView();
   document.getElementById("seatingPlanner").hidden = !planningParty;
   document.querySelector(".attention-panel").classList.toggle("is-planning", !!planningParty);
   document.querySelector(".room-workspace").classList.toggle("is-planning", !!planningParty);
@@ -8623,15 +8729,7 @@ function updateFocusPanel() {
 
 function updateConcerns() {
   const list = document.getElementById("concernList");
-  const concerns = customers
-    .filter(isSeated)
-    .filter(
-      (c) =>
-        (c.state === "waiting" && c.timer / c.patience > 0.55) ||
-        (c.repeatPending && remainingVisit(c) <= 5) ||
-        c.happiness < 50 ||
-        (c.type === "social" && !(c.quietFor > 0) && c.table !== quietTable && noise > 5)
-    );
+  const concerns = customers.filter(customerNeedsAttention);
   const parties = new Set();
   const items = concerns
     .filter((c) => {

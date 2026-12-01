@@ -647,7 +647,7 @@
                 aria-label="Needs attention"
               >
                 <div class="drawer-heading">
-                  <h2>At the café</h2>
+                  <h2>Café board</h2>
                   <button
                     onclick="closeSceneDrawer()"
                     aria-label="Close guest board"
@@ -655,6 +655,43 @@
                     ×
                   </button>
                 </div>
+                <div
+                  id="boardFilters"
+                  class="board-filters"
+                  role="group"
+                  aria-label="Board categories"
+                >
+                  <button
+                    id="boardGuests"
+                    type="button"
+                    aria-pressed="true"
+                    onclick="setBoardFilter('guests')"
+                  >
+                    Guests <span id="boardGuestsCount"></span>
+                  </button>
+                  <button
+                    id="boardRequests"
+                    type="button"
+                    aria-pressed="false"
+                    onclick="setBoardFilter('requests')"
+                  >
+                    Requests <span id="boardRequestsCount"></span>
+                  </button>
+                  <button
+                    id="boardRoom"
+                    type="button"
+                    aria-pressed="false"
+                    onclick="setBoardFilter('room')"
+                  >
+                    Room <span id="boardRoomCount"></span>
+                  </button>
+                </div>
+                <p
+                  id="boardHint"
+                  class="board-hint"
+                >
+                  Choose a party, then a highlighted table.
+                </p>
                 <section
                   id="seatingPlanner"
                   class="seating-planner"
@@ -663,7 +700,7 @@
                 >
                   <button
                     class="text-button"
-                    onclick="openFocus('none');toggleSceneDrawer('attention')"
+                    onclick="showGuestList()"
                   >
                     ← Back to the waiting list
                   </button>
@@ -671,6 +708,7 @@
                   <div id="seatingOptions"></div>
                 </section>
                 <section
+                  id="boardWaitingSection"
                   class="waiting-room"
                   aria-label="Waiting parties"
                 >
@@ -678,6 +716,7 @@
                   <div id="waitingList"></div>
                 </section>
                 <section
+                  id="boardRequestsSection"
                   class="inbox"
                   aria-labelledby="inboxTitle"
                 >
@@ -685,17 +724,24 @@
                   <div id="inboxList"></div>
                 </section>
                 <section
+                  id="boardBookingsSection"
                   class="board"
                   aria-labelledby="boardTitle"
                 >
                   <h3 id="boardTitle">🔖 Bookings</h3>
                   <div id="boardList"></div>
                 </section>
-                <section aria-label="Problems to handle">
+                <section
+                  id="boardProblemsSection"
+                  aria-label="Problems to handle"
+                >
                   <h3>On the floor</h3>
                   <div id="problemList"></div>
                 </section>
-                <section aria-label="Customer concerns">
+                <section
+                  id="boardConcernsSection"
+                  aria-label="Customer concerns"
+                >
                   <h3>⚑ In the room</h3>
                   <div id="concernList"></div>
                 </section>
@@ -892,6 +938,30 @@
                   </button>
                 </footer>
               </section>
+              <div
+                id="seatingPrompt"
+                class="seating-prompt"
+                hidden
+              >
+                <span
+                  ><strong id="seatingPromptName"></strong
+                  ><small id="seatingPromptHelp">Choose a highlighted table.</small></span
+                >
+                <button
+                  id="seatingOptionsToggle"
+                  type="button"
+                  onclick="showSeatingOptions()"
+                >
+                  Table options
+                </button>
+                <button
+                  type="button"
+                  onclick="openFocus('none')"
+                  aria-label="Cancel seating"
+                >
+                  ×
+                </button>
+              </div>
               <p
                 id="actionFeedback"
                 class="action-feedback"
