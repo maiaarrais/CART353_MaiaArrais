@@ -10,7 +10,8 @@ async function game({
   reducedMotion = false,
   saved = null,
   autoStart = true,
-  withAudio = false
+  withAudio = false,
+  seed = 42
 } = {}) {
   const audioCalls = [];
   const audioEngine = Object.fromEntries(
@@ -20,6 +21,7 @@ async function game({
     ])
   );
   const draws = [],
+    paint = [],
     elements = new Map();
   const documentListeners = new Map(),
     windowListeners = new Map();
@@ -28,7 +30,7 @@ async function game({
     map.get(name).push(callback);
   };
   let persisted = saved;
-  let randomSeed = 42;
+  let randomSeed = seed;
   const seededMath = Object.create(Math);
   seededMath.random = () =>
     (randomSeed = (Math.imul(1664525, randomSeed) + 1013904223) >>> 0) / 4294967296;
@@ -37,10 +39,12 @@ async function game({
       createRadialGradient: () => ({ addColorStop() {} }),
       createLinearGradient: () => ({ addColorStop() {} }),
       measureText: (text) => ({ width: String(text).length * 7 }),
+      clip: () => paint.push({ kind: "clip" }),
       drawImage: (image, ...args) => {
         assert(image.width > 0, "drawing a loaded image or fallback");
         assert(args.every(Number.isFinite), "finite drawing coordinates");
         draws.push(args);
+        paint.push({ kind: "image", image });
       }
     },
     { get: (target, key) => target[key] || (() => {}) }
@@ -134,7 +138,7 @@ async function game({
       callback({});
     await Promise.resolve();
   };
-  return { run, draws, elements, dispatch, audioCalls, saved: () => persisted };
+  return { run, draws, paint, elements, dispatch, audioCalls, saved: () => persisted };
 }
 
 const step = `updateTeamMotion(0.05); updateStaff(0.05);`;
@@ -1018,4 +1022,149 @@ test("cup sounds follow the visual arrival at slow pace and survive a mid-handof
   run("paused=false;emergenceClock=.48;updateActionEffects();updateActionEffects()");
   assert.equal(clinks(), 1, "exactly one clink when the cup reaches the table");
   assert.equal(run("actionEffects.length"), 0);
+});
+
+test("four-person guests use opposing front and rear poses while two-person seats keep their side views", async () => {
+  const { run } = await game();
+  for (let seat = 0; seat < 4; seat++) {
+    run(`seatCustomer('student',{name:'Noor',drink:'tea'},0,{seatIndex:${seat},state:'drinking'});
+      customers.at(-1).x=customers.at(-1).targetX;customers.at(-1).y=customers.at(-1).targetY;`);
+    assert.equal(run(`seatedPose(customers[${seat}]).view`), "table");
+    assert.equal(run(`seatedPose(customers[${seat}]).name.endsWith('Back')`), seat >= 2);
+    assert.equal(
+      run(
+        `(()=>{const p=seatedPose(customers[${seat}]);return seatedGeometry(p.name,p.height,p.view).asset.file})()`
+      ),
+      "guests-seated-table.png"
+    );
+    assert.equal(
+      run(
+        `(()=>{const c=customers[${seat}],b=guestBounds(c);return guestAtPoint({inside:true,x:c.x,y:b.top+12})?.id})()`
+      ),
+      seat
+    );
+  }
+  run("seatCustomer('social',{name:'Ana',drink:'latte'},1,{seatIndex:0,state:'drinking'})");
+  assert.equal(run("seatedPose(customers[4]).view"), "side");
+  assert.equal(
+    run(
+      "(()=>{const p=seatedPose(customers[4]);return seatedGeometry(p.name,p.height,p.view).asset.file})()"
+    ),
+    "guests-seated.png"
+  );
+  run("drawCafe();drawCustomers()");
+  const fallback = await game({ missing: ["guests-seated-table.png"] });
+  assert.equal(fallback.run("running"), true);
+  fallback.run(
+    "seatCustomer('student',{name:'Noor',drink:'tea'},0,{state:'drinking'});drawCafe();drawCustomers();guestBounds(customers[0])"
+  );
+});
+
+test("foreground cushions stay behind seated bodies while wooden chair backs remain in front", async () => {
+  const { run, paint } = await game();
+  run(`cafe.tables=1;for(let i=0;i<4;i++){
+    const c=seatCustomer('social',{name:'Guest',drink:'tea'},0,{seatIndex:i,state:'drinking'});
+    c.x=c.targetX;c.y=c.targetY;
+  }`);
+  paint.length = 0;
+  run("drawCafe()");
+  const chair = run("sceneAssets.chairBack.image");
+  const body = run("sceneAssets.socialBackTableSeated.image");
+  const chairs = paint.flatMap((item, i) => (item.image === chair ? [i] : []));
+  const bodies = paint.flatMap((item, i) => (item.image === body ? [i] : []));
+  assert.equal(chairs.length, 4, "each near chair has a base and an occluding wooden back");
+  assert.equal(bodies.length, 2);
+  assert(chairs[1] < bodies[0], "both cushions are behind the guests");
+  assert(bodies[1] < chairs[2], "wooden backs are in front of the guests");
+  assert(
+    paint.slice(bodies[1], chairs[3]).some((item) => item.kind === "clip"),
+    "front overlay excludes the cushion"
+  );
+  assert.equal(
+    run("Object.values(sceneAssets).some(asset=>asset.tint)"),
+    false,
+    "Kai has no painted blue overlay"
+  );
+});
+
+test("failed shifts do not raise targets or introduce specialist weather before the first win", async () => {
+  const { run } = await game({ autoStart: false });
+  const initial = run("JSON.stringify(buildDailyMission())");
+  run("cafe.day=12;cafe.trend={day:12,id:'rain'}");
+  assert.equal(run("JSON.stringify(buildDailyMission())"), initial);
+  assert.equal(run("getTrend().id"), "ordinary");
+  await run("startDay()");
+  run("sales=0;endDay()");
+  assert.equal(run("cafe.successfulShifts"), 0);
+  assert.equal(run("buildDailyMission().sales"), 20);
+  run("cafe.successfulShifts=3;cafe.unlocked=1");
+  assert(
+    run("buildDailyMission().sales") > 20,
+    "successful progress still introduces harder goals"
+  );
+});
+
+test("ready drinks take priority and pickup includes newly brewed cups without stealing another worker's order", async () => {
+  const { run } = await game();
+  run(`for(let i=0;i<3;i++)seatCustomer('regular',{name:'Guest',drink:'tea'},0,{state:'waiting',seatIndex:i});
+    tickets=[{id:customers[0].id,drink:'tea',state:'ready',price:5}];
+    staff[0].job=chooseStaffJob(staff[0]);`);
+  assert.equal(run("staff[0].job.kind"), "deliver", "ready cups cannot be starved by new orders");
+  run(`tickets.push({id:customers[1].id,drink:'tea',state:'ready',price:5},{id:customers[2].id,drink:'tea',state:'ready',price:5});
+    staff.push({name:'Rue',job:{kind:'deliver',tickets:[tickets[2]]}});
+    const target=teamDestination(staff[0],0);
+    staff[0].scene={...target,arrived:true,destination:target.x+':'+target.y};
+    updateStaffJob(staff[0],1);`);
+  assert.equal(run("staff[0].job.tickets.length"), 2);
+  assert.equal(run("tickets[1].state"), "staff-carried");
+  assert.equal(run("tickets[2].state"), "ready", "a different worker's reservation is preserved");
+});
+
+test("served guests check out at normal closing once and their revenue is not counted twice", async () => {
+  const { run } = await game();
+  run(`for(let i=0;i<3;i++)seatCustomer('regular',{name:'Guest',drink:'tea'},0,{state:'drinking',seatIndex:i,happiness:90,drinksServed:1});
+    sales=20;timeLeft=0;endDay();`);
+  assert.equal(run("outcomes.happy"), 3);
+  assert.equal(run("completedVisits"), 3);
+  assert.equal(run("sales"), 20);
+  assert.equal(run("cafe.successfulShifts"), 1);
+  run("endDay()");
+  assert.equal(run("cafe.successfulShifts"), 1);
+  assert.equal(run("completedVisits"), 3);
+  const early = await game();
+  early.run(
+    "seatCustomer('regular',{name:'Guest',drink:'tea'},0,{state:'drinking',happiness:90,drinksServed:1});endDay()"
+  );
+  assert.equal(early.run("completedVisits"), 0, "closing early cannot farm successful visits");
+});
+
+test("one starting barista can win ordinary first shifts across varied arrival patterns", async () => {
+  let wins = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 42, 100]) {
+    const { run } = await game({ seed });
+    run(`gameSpeed=1;
+      for(let frame=1;frame<=1202 && running;frame++){
+        for(const party of [...waitingParties]){
+          const table=availableTables(party.size)[0];
+          if(table!=null)seatWaiting(party.id,table);
+        }
+        const problem=problems.find(p=>!p.assigned);
+        if(problem && !managerTask)handleProblem(problem.id);
+        if(!managerTask){
+          if(stock.cups<3)restock('cups');else if(stock.milk<2)restock('milk');
+        }
+        if(frame%40===0 && roomNoise()>7){
+          const loud=customers.find(c=>c.type==='social' && isSeated(c) && !c.quietFor);
+          if(loud)askPartyQuiet(loud.id);
+        }
+        gameLoop(frame*50);
+      }`);
+    assert.equal(run("running"), false);
+    assert.equal(run("staff.length"), 1, "no extra hires or upgrades are required");
+    if (run("cafe.successfulShifts") > 0) wins++;
+  }
+  assert(
+    wins >= 9,
+    `${wins}/12 first shifts won with simple seating, supplies and problem handling`
+  );
 });

@@ -21,6 +21,7 @@ const startingCafe = {
   day: 1,
   lives: maxLives,
   unlocked: 0,
+  successfulShifts: 0,
   tables: 3,
   wifi: 0,
   sound: 0,
@@ -58,6 +59,10 @@ cafe.rep = { ...startingCafe.rep, ...cafe.rep };
 cafe.staff = cafe.staff || [...startingCafe.staff];
 cafe.regulars = cafe.regulars || {};
 cafe.rating = Number.isFinite(cafe.rating) ? cafe.rating : 3;
+cafe.successfulShifts = Math.max(
+  cafe.unlocked || 0,
+  Math.floor(Number(cafe.successfulShifts) || 0)
+);
 
 // Sound is a player preference, separate from the simulated room volume.
 cafe.audioMuted = cafe.audioMuted === true;
@@ -881,7 +886,7 @@ const missions = [
     description: "Create a peaceful place for students and regulars.",
     hint: "Think about music, noise, and seating.",
     sales: 20,
-    satisfaction: 70,
+    satisfaction: 65,
     happy: 3
   },
   {
@@ -942,7 +947,7 @@ function buildDailyMission() {
         ? "lively"
         : "balanced";
   const config = dailyFocuses[focus];
-  const tier = Math.max(0, Math.floor(((Number(cafe.day) || 1) - 1) / 3));
+  const tier = Math.max(0, Math.floor(cafe.successfulShifts / 3));
   const earnings = Math.min(90, base.sales + tier * 10);
   const happy = Math.min(10, base.happy + tier);
   return {
@@ -1300,7 +1305,7 @@ const customerTypes = {
   student: {
     color: "#90a8bb",
     stay: 11,
-    patience: 12,
+    patience: 18,
     noiseTolerance: 4,
     priceAdjustment: -1,
     priceComfort: 3.8,
@@ -1309,7 +1314,7 @@ const customerTypes = {
   social: {
     color: "#d99c88",
     stay: 9,
-    patience: 10,
+    patience: 16,
     noiseTolerance: 9,
     priceAdjustment: 0,
     priceComfort: 7,
@@ -1318,7 +1323,7 @@ const customerTypes = {
   regular: {
     color: "#d6b274",
     stay: 8,
-    patience: 14,
+    patience: 20,
     noiseTolerance: 6,
     priceAdjustment: 0,
     priceComfort: 9,
@@ -1454,7 +1459,6 @@ const sceneAssets = {
   baristaKai: {
     file: "barista2.png",
     character: true,
-    tint: "rgba(70, 125, 145, 0.3)",
     crop: [777, 155, 473, 1744]
   },
   manager: { file: "Manager.png", character: true, crop: [795, 150, 469, 1760] }
@@ -1482,6 +1486,29 @@ for (const [name, crop] of Object.entries(seatedArtwork)) {
     anchorY: name.endsWith("Back") ? 0.74 : 0.7
   };
 }
+// Rectangular tables need guests looking across the table, not sideways.
+// Side-facing artwork remains exclusive to the two-person round tables.
+const tableSeatedArtwork = {
+  student: [133, 15, 182, 432],
+  social: [561, 22, 202, 425],
+  regular: [1018, 7, 167, 440],
+  regular2: [1463, 16, 178, 432],
+  studentBack: [130, 464, 186, 419],
+  socialBack: [564, 471, 197, 412],
+  regularBack: [1025, 460, 163, 423],
+  regular2Back: [1461, 467, 184, 417]
+};
+for (const [name, crop] of Object.entries(tableSeatedArtwork)) {
+  sceneAssets[`${name}TableSeated`] = {
+    file: "guests-seated-table.png",
+    crop,
+    character: true,
+    optional: true,
+    anchorX: 0.5,
+    anchorY: name.endsWith("Back") ? 0.76 : 0.7
+  };
+}
+
 const staffActionArtwork = [
   [
     [48, 23, 209, 475],
@@ -1523,11 +1550,7 @@ for (const [row, name] of ["barista", "barista2", "manager"].entries()) {
       sourceWidth: crop[2]
     };
     sceneAssets[`${name}Work${kind}`] = asset;
-    if (name === "barista2")
-      sceneAssets[`baristaKaiWork${kind}`] = {
-        ...asset,
-        tint: "rgba(70, 125, 145, 0.3)"
-      };
+    if (name === "barista2") sceneAssets[`baristaKaiWork${kind}`] = { ...asset };
   }
 }
 
@@ -1546,13 +1569,6 @@ function prepareCharacterAsset(asset) {
   sprite.height = 384;
   sprite.width = Math.round((384 * asset.crop[2]) / asset.crop[3]);
   sprite.getContext("2d").drawImage(asset.image, ...asset.crop, 0, 0, sprite.width, sprite.height);
-  if (asset.tint) {
-    const context = sprite.getContext("2d");
-    context.globalCompositeOperation = "source-atop";
-    context.fillStyle = asset.tint;
-    context.fillRect(0, sprite.height * 0.35, sprite.width, sprite.height * 0.34);
-    context.globalCompositeOperation = "source-over";
-  }
   asset.image = sprite;
   asset.crop = [0, 0, sprite.width, sprite.height];
 }
@@ -1811,7 +1827,7 @@ async function startDay() {
   deliveries = [];
   problems = [];
   operationNumber = 0;
-  nextProblemIn = 12;
+  nextProblemIn = cafe.successfulShifts === 0 ? 24 : 12;
   problemSequence = 0;
   operationsStats = {
     restockCost: 0,
@@ -1988,7 +2004,8 @@ function createCustomer() {
     );
   const type = choices[Math.floor(Math.random() * choices.length)];
 
-  const size = pickOne(type === "social" ? [2, 2, 3, 4] : [1, 1, 2]);
+  const socialSizes = cafe.successfulShifts === 0 ? [2] : [2, 2, 3, 4];
+  const size = pickOne(type === "social" ? socialSizes : [1, 1, 2]);
   visitors += size;
   arrivals[type] += size;
 
@@ -2404,7 +2421,9 @@ function staffMistakeChance(member) {
     0,
     Math.min(
       0.85,
-      (Number.isFinite(member.sloppy) ? member.sloppy : 0) + fatigue + (member.grumpy ? 0.15 : 0)
+      (Number.isFinite(member.sloppy) ? member.sloppy * 0.35 : 0) +
+        fatigue +
+        (member.grumpy ? 0.15 : 0)
     )
   );
 }
@@ -3129,7 +3148,7 @@ function updateOperations(dt) {
   nextProblemIn -= dt;
   if (nextProblemIn <= 0 && timeLeft > 9) {
     createProblem();
-    nextProblemIn = 12 + Math.random() * 4;
+    nextProblemIn = (cafe.successfulShifts === 0 ? 24 : 12) + Math.random() * 4;
   }
 }
 
@@ -4011,11 +4030,13 @@ const trends = [
 ];
 
 function getTrend() {
+  if (cafe.successfulShifts === 0 && cafe.trend?.id !== "ordinary")
+    cafe.trend = { day: cafe.day, id: "ordinary" };
   if (!cafe.trend || cafe.trend.day !== cafe.day) {
     const previous = cafe.trend && cafe.trend.id;
     const id =
-      !cafe.trend && cafe.day === 1
-        ? "ordinary" // a gentle first day
+      cafe.successfulShifts === 0
+        ? "ordinary" // learn ordinary service before weather and specialist goals
         : pickOne(
             trends.filter((t) => t.id !== previous).flatMap((t) => Array(t.weight).fill(t.id))
           );
@@ -4871,16 +4892,28 @@ function applyNeighborEffects(inside, dt) {
   links = [];
   const effects = neighbourLinks(inside.filter(isSeated));
   trackNeighbourEpisodes(effects, dt);
+  const moodRates = new Map();
   for (const effect of effects) {
     const { a, b, aRate, bRate, kind, text } = effect;
-    a.happiness += aRate * dt;
-    b.happiness += bRate * dt;
+    for (const [guest, rate] of [
+      [a, aRate],
+      [b, bRate]
+    ]) {
+      const total = moodRates.get(guest.id) || { guest, positive: 0, negative: 0 };
+      if (rate > 0) total.positive += rate;
+      else total.negative += rate;
+      moodRates.set(guest.id, total);
+    }
     if (kind === "annoy") {
       effect.quiet.cause = `${effect.loud.name}'s lively table sat too close`;
       effect.loud.boost = "the room had energy";
     } else a.boost = b.boost = effect.boost;
     addLink(a, b, kind, text);
   }
+  // Nearby conversation remains meaningful, but four people at one table
+  // cannot multiply the same distraction into an instant unhappy departure.
+  for (const { guest, positive, negative } of moodRates.values())
+    guest.happiness += (Math.min(1.6, positive) + Math.max(-2.5, negative)) * dt;
   return effects;
 }
 
@@ -4904,7 +4937,7 @@ function updateCustomers(dt) {
       }
     } else if (c.state === "waiting") {
       c.timer += dt;
-      c.happiness -= 1.5 * dt;
+      c.happiness -= 0.75 * dt;
 
       if (c.timer >= c.patience) {
         c.happiness -= 20;
@@ -4916,7 +4949,7 @@ function updateCustomers(dt) {
       // Noise affects customers differently
       if (noiseAtTable(c.table, noise) > traits.noiseTolerance) {
         c.cause = "the café was too noisy";
-        c.happiness -= 4 * dt;
+        c.happiness -= 1.5 * dt;
 
         if (!c.complaintMade && c.timer > 2) {
           c.complaintMade = true;
@@ -5224,10 +5257,39 @@ function drawAsset(name, x, y, width, context) {
   context.drawImage(asset.image, ...asset.crop, x, y, width, height);
 }
 
-function drawChair(table, chair, context) {
+function drawChair(table, chair, context, backOnly = false) {
   context.save();
   context.translate(table.x + chair.x + (chair.mirrored ? chair.width : 0), table.y + chair.y);
   if (chair.mirrored) context.scale(-1, 1);
+  if (backOnly) {
+    const asset = sceneAssets[chair.asset || "chair"];
+    const height = (chair.width * asset.crop[3]) / asset.crop[2];
+    // Only the wooden backrest and its two near posts occlude the guest.
+    // The cushion and far legs were already painted underneath their body.
+    context.beginPath();
+    context.rect(0, 0, chair.width, height * 0.24);
+    for (const points of [
+      [
+        [0.29, 0.21],
+        [0.37, 0.21],
+        [0.26, 1],
+        [0.18, 1]
+      ],
+      [
+        [0.83, 0.17],
+        [0.91, 0.17],
+        [0.95, 0.95],
+        [0.87, 0.95]
+      ]
+    ]) {
+      points.forEach(([x, y], index) => {
+        if (index === 0) context.moveTo(x * chair.width, y * height);
+        else context.lineTo(x * chair.width, y * height);
+      });
+      context.closePath();
+    }
+    context.clip();
+  }
   drawAsset(chair.asset || "chair", 0, 0, chair.width, context);
   context.restore();
 }
@@ -5692,13 +5754,16 @@ function drawCafe(target = canvas, preview = false) {
           drawDrinkIcon(0, 0, c.drink, 1, context);
           context.restore();
         });
+    for (const chair of artwork.chairs.filter((chair) => chair.foreground)) {
+      drawChair(table, chair, context);
+    }
     drawSeatingGhosts(context, seatingPreview, index, true);
     if (!preview)
       customers
         .filter((c) => c.table === index && artwork.chairs[c.seatIndex]?.foreground && isSeated(c))
         .forEach((c) => drawCustomerBody(c, context));
     for (const chair of artwork.chairs.filter((chair) => chair.foreground)) {
-      drawChair(table, chair, context);
+      drawChair(table, chair, context, true);
     }
     context.textAlign = "center";
     context.fillStyle = "#3d3025";
@@ -5850,8 +5915,8 @@ function updateSetupPreview() {
 
 // Draw complete seated artwork around the chair cushion. A missing sheet uses
 // the intact original sprite, so fallback artwork never gets squashed into legs.
-function seatedGeometry(name, height) {
-  const asset = sceneAssets[`${name}Seated`];
+function seatedGeometry(name, height, view = "side") {
+  const asset = sceneAssets[`${name}${view === "table" ? "Table" : ""}Seated`];
   if (!asset?.image?.width) return null;
   return {
     asset,
@@ -5861,8 +5926,17 @@ function seatedGeometry(name, height) {
     anchorY: asset.anchorY
   };
 }
-function drawSeatedCharacter(name, x, seatY, height, context, mirrored, motion = {}) {
-  const geometry = seatedGeometry(name, height);
+function drawSeatedCharacter(
+  name,
+  x,
+  seatY,
+  height,
+  context,
+  mirrored,
+  motion = {},
+  view = "side"
+) {
+  const geometry = seatedGeometry(name, height, view);
   if (!geometry) {
     drawCharacter(name, x, seatY + height * 0.43, height, context, { mirrored });
     return;
@@ -6000,8 +6074,9 @@ function seatedPose(c) {
   return {
     name: chair.foreground ? `${name}Back` : name,
     x: c.x,
-    seatY: table.y + chair.y + chairHeight * 0.47,
+    seatY: table.y + chair.y + chairHeight * (chair.foreground ? 0.36 : 0.47),
     height: 122,
+    view: tableArtwork(c.table).name === "table" ? "table" : "side",
     foreground: !!chair.foreground,
     mirrored: c.x > table.x
   };
@@ -6027,7 +6102,7 @@ function seatedMotion(c) {
 
 function guestBounds(c) {
   const pose = seatedPose(c);
-  const geometry = seatedGeometry(pose.name, pose.height);
+  const geometry = seatedGeometry(pose.name, pose.height, pose.view);
   const asset = sceneAssets[pose.name];
   const width = geometry?.width ?? (pose.height * asset.crop[2]) / asset.crop[3];
   const height = geometry?.height ?? pose.height;
@@ -6054,7 +6129,8 @@ function drawCustomerBody(c, context) {
       pose.height,
       context,
       pose.mirrored,
-      seatedMotion(c)
+      seatedMotion(c),
+      pose.view
     );
     return;
   }
@@ -6334,7 +6410,7 @@ function chooseStaffJob(member) {
   };
   for (const kind of member.role === "floor"
     ? ["deliver", "clean", "order"]
-    : ["order", "deliver", "clean"]) {
+    : ["deliver", "order", "clean"]) {
     const job = jobs[kind]();
     if (job) return job;
   }
@@ -6383,6 +6459,17 @@ function updateStaffJob(member, dt) {
   job.time -= dt;
   if (job.time > 0) return;
   if (job.stage === "pickup") {
+    // Other drinks for this table can finish while the worker walks to the
+    // machine. Fill the tray at pickup rather than making another round trip.
+    const extra = tickets.filter(
+      (ticket) =>
+        ticket.state === "ready" &&
+        !job.tickets.includes(ticket) &&
+        findCustomer(ticket.id)?.table === job.table &&
+        needsDrink(findCustomer(ticket.id)) &&
+        !staff.some((other) => other !== member && other.job?.tickets?.includes(ticket))
+    );
+    job.tickets.push(...extra.slice(0, trayCapacity - job.tickets.length));
     job.tickets.forEach((ticket) => {
       ticket.state = "staff-carried";
     });
@@ -7073,7 +7160,7 @@ function gameLoop(now) {
   // Slightly faster arrivals on later challenges
   const interval = Math.max(
     1.8,
-    Math.max(2.8, 4 - cafe.unlocked * 0.5) *
+    (cafe.successfulShifts === 0 ? 5.5 : Math.max(2.8, 4 - cafe.unlocked * 0.5)) *
       currentPhase().rate *
       getTrend().rate *
       ratingRate() *
@@ -7226,6 +7313,10 @@ function endDay() {
   }
 
   settleOperations();
+  // At normal closing, guests who received their drinks check out. Their
+  // service still counts even if their leisurely visit had a few seconds left.
+  if (timeLeft <= 0)
+    customers.filter((c) => c.state === "drinking" && !c.outcomeRecorded).forEach(leaveCustomer);
   cafe.stock = { ...stock };
   // Only completed visits contribute to the outcomes
   const satisfaction = completedVisits > 0 ? Math.round(satisfactionTotal / completedVisits) : 0;
@@ -7234,6 +7325,7 @@ function endDay() {
 
   const metGoals = applyLifeResult(missionGoalResults(mission, satisfaction));
   const won = metGoals === 3;
+  if (won) cafe.successfulShifts++;
   const runEnded = cafe.lives === 0;
 
   // Revenue and live expenses carry to the next day
