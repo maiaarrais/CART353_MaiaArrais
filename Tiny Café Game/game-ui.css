@@ -2,6 +2,7 @@
 :root {
   background: #e9dbc4;
   --button-edge: #453627;
+  --painted-art-filter: saturate(0.5) contrast(0.9) brightness(0.97);
 }
 body {
   min-height: 100dvh;

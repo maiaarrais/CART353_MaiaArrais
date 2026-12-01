@@ -1078,7 +1078,6 @@
 }
 .welcome-sign > img {
   object-fit: contain;
-  filter: drop-shadow(0 3px 2px #49372e22);
 }
 
 /* Keep the day label clear of the wall-mounted sound panels. */
@@ -1089,4 +1088,10 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Match the earlier illustrations to the room's quieter colours. */
+img[src*="-painted.png"],
+.welcome-sign > img[src*="-painted.png"] {
+  filter: var(--painted-art-filter);
 }
