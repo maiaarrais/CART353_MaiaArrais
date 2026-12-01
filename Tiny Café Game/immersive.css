@@ -1080,3 +1080,13 @@
   object-fit: contain;
   filter: drop-shadow(0 3px 2px #49372e22);
 }
+
+/* Keep the day label clear of the wall-mounted sound panels. */
+#play .scene-day {
+  max-width: calc(21.4% - 18px);
+}
+#play #phaseLine {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

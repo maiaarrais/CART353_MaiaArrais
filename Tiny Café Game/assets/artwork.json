@@ -53,6 +53,16 @@
     {
       "file": "ui-play-painted.png",
       "prompt": "Use case: illustration-story. Create ONE small game button sprite as a transparent PNG for a cozy hand-painted cafe game. A round slightly irregular honey-brown wooden token with a dark warm brown outlined edge, a little visible wood grain, a subtle lower wooden rim, soft matte storybook gouache texture. In its center is ONE simple large ivory right-pointing triangular play symbol, clear and readable at 32 pixels. Slight top-down view, no excessive glossy bevel, no rings of decoration, no text, no extra shapes, no background or cast shadow outside the object, real transparent alpha. Palette warm caramel, espresso brown and cream, matching painted wooden cafe furniture. Entire token visible centered with small transparent padding."
+    },
+    {
+      "file": "room-wifi-router.png",
+      "prompt": "Use case: illustration-story. Create one isolated transparent game prop for the provided cozy cafe room. The provided image is ONLY a style/palette/camera reference; do not return or repaint the room. Match its thin very dark warm-brown outlines, muted low-saturation olive and warm taupe/cream colors, simple gently shaded matte surfaces, restrained detail. Flat front elevation with only a tiny view of the top surface, matching objects on the existing cafe walls, NOT a dramatically angled product render. No thick painterly texture, high-contrast highlights, extra decoration, plants, shelf, laptop, labels, text, vignette, surrounding shadows or scenery. True transparent alpha, isolated object only with modest padding. ONE small warm ivory Wi-Fi router, squat softly rounded rectangular body, two short straight olive antennae at the back and two tiny indicator lights at the front. Front view with very slight top view, body horizontally level. Antennae included in frame. Simple believable cafe equipment, body and antennae together about 1.5 wide to 1 tall. No Wi-Fi symbol floating above, no writing. The router will sit ON an existing shelf in the room; do not draw its own shelf or base.",
+      "reference": "scene.png"
+    },
+    {
+      "file": "room-acoustic-panel.png",
+      "prompt": "Use case: illustration-story. Create one isolated transparent game prop for the provided cozy cafe room. The provided image is ONLY a style/palette/camera reference; do not return or repaint the room. Match its thin very dark warm-brown outlines, muted low-saturation olive and warm taupe/cream colors, simple gently shaded matte surfaces, restrained detail. Flat front elevation with only a tiny view of the top surface, matching objects on the existing cafe walls, NOT a dramatically angled product render. No thick painterly texture, high-contrast highlights, extra decoration, plants, shelf, laptop, labels, text, vignette, surrounding shadows or scenery. True transparent alpha, isolated object only with modest padding. ONE narrow vertical acoustic wall panel, simple rectangular slim warm walnut-brown frame around a muted sage/olive woven fabric insert with a few subtle vertical stitched ribs. Frame is square-on to the viewer with horizontal top and bottom, vertical sides, no perspective lean. Proportions 1 wide to 1.7 tall. This will be repeated individually on the cafe wall.",
+      "reference": "scene.png"
     }
   ]
 }

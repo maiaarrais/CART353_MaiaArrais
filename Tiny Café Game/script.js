@@ -1655,8 +1655,8 @@ cafe.tableLayoutVersion = 2;
 saveGame();
 
 for (const [name, asset] of Object.entries({
-  wifiUpgrade: { file: "shop-wifi-painted.png", crop: [0, 0, 512, 341], optional: true },
-  soundUpgrade: { file: "shop-acoustics-painted.png", crop: [0, 0, 512, 341], optional: true }
+  wifiUpgrade: { file: "room-wifi-router.png", crop: [141, 102, 230, 136], optional: true },
+  soundUpgrade: { file: "room-acoustic-panel.png", crop: [59, 32, 183, 448], optional: true }
 }))
   sceneAssets[name] = asset;
 
@@ -4315,6 +4315,7 @@ function updatePhase(announce = true) {
   phaseIndex = index;
   document.getElementById("phaseName").textContent = phase.name;
   document.getElementById("trendName").textContent = getTrend().title;
+  document.getElementById("phaseLine").title = `${phase.name} · ${getTrend().title}`;
   if (announce) addEvent(phase.line);
 }
 
@@ -5855,45 +5856,47 @@ setupCanvasEl.addEventListener("click", (event) => {
 });
 
 // Purchases have a visible home in both the shop preview and the live room.
+const roomUpgradeLayout = {
+  sound: { x: 214, y: 9, width: 14, gap: 7 },
+  wifi: { x: 607, baseline: 184, width: 31 }
+};
+
 function drawRoomUpgrades(context) {
   context.save();
-  const paintedSound = sceneAssets.soundUpgrade.image?.width;
-  const paintedWifi = sceneAssets.wifiUpgrade.image?.width;
-  if (cafe.sound > 0 && paintedSound)
-    drawAsset("soundUpgrade", 145, 24, 95 + cafe.sound * 12, context);
-  if (cafe.wifi > 0 && paintedWifi) drawAsset("wifiUpgrade", 641, 39, 66, context);
-  context.strokeStyle = "#49372e";
-  context.lineWidth = 1.5;
-  if (cafe.sound > 0 && !paintedSound) {
-    for (let i = 0; i < cafe.sound; i++) {
-      context.fillStyle = i % 2 ? "#9c7653" : "#788052";
-      context.beginPath();
-      context.roundRect(150 + i * 43, 38, 34, 40, 5);
-      context.fill();
-      context.stroke();
-      context.strokeStyle = "#49372e55";
-      for (let x = 157 + i * 43; x < 181 + i * 43; x += 6) {
-        context.beginPath();
-        context.moveTo(x, 43);
-        context.lineTo(x, 73);
-        context.stroke();
-      }
-      context.strokeStyle = "#49372e";
+  const panel = roomUpgradeLayout.sound;
+  const panelArt = sceneAssets.soundUpgrade;
+  const panelHeight = (panel.width * panelArt.crop[3]) / panelArt.crop[2];
+  for (let i = 0; i < Math.min(3, cafe.sound); i++) {
+    const x = panel.x + i * (panel.width + panel.gap);
+    if (panelArt.image?.width) drawAsset("soundUpgrade", x, panel.y, panel.width, context);
+    else {
+      context.fillStyle = "#805f43";
+      context.fillRect(x, panel.y, panel.width, panelHeight);
+      context.fillStyle = "#7c8264";
+      context.fillRect(x + 1.5, panel.y + 1.5, panel.width - 3, panelHeight - 3);
     }
   }
-  if (cafe.wifi > 0 && !paintedWifi) {
-    context.fillStyle = "#f5ead6";
-    context.beginPath();
-    context.roundRect(655, 53, 40, 17, 4);
-    context.fill();
-    context.stroke();
-    for (const x of [660, 690]) {
+  if (cafe.wifi > 0) {
+    const router = roomUpgradeLayout.wifi;
+    const routerArt = sceneAssets.wifiUpgrade;
+    const height = (router.width * routerArt.crop[3]) / routerArt.crop[2];
+    if (routerArt.image?.width)
+      drawAsset("wifiUpgrade", router.x, router.baseline - height, router.width, context);
+    else {
+      context.fillStyle = "#eee1c8";
+      context.strokeStyle = "#49372e";
+      context.lineWidth = 1;
       context.beginPath();
-      context.moveTo(x, 53);
-      context.lineTo(x, 39);
+      context.roundRect(router.x, router.baseline - 8, router.width, 8, 2);
+      context.fill();
       context.stroke();
+      for (const x of [router.x + 5, router.x + router.width - 5]) {
+        context.beginPath();
+        context.moveTo(x, router.baseline - 8);
+        context.lineTo(x, router.baseline - height);
+        context.stroke();
+      }
     }
-    for (let i = 0; i < cafe.wifi; i++) drawCircle(663 + i * 8, 62, 2, "#788052", context);
   }
   context.restore();
 }

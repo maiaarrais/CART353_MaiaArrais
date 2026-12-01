@@ -1468,7 +1468,7 @@ test("painted room upgrades appear only after purchase and missing optional art 
   run("cafe.wifi=1;cafe.sound=2;drawRoomUpgrades(ctx)");
   assert(paint.some((p) => p.image === run("sceneAssets.wifiUpgrade.image")));
   assert(paint.some((p) => p.image === run("sceneAssets.soundUpgrade.image")));
-  const missing = await game({ missing: ["shop-wifi-painted.png", "shop-acoustics-painted.png"] });
+  const missing = await game({ missing: ["room-wifi-router.png", "room-acoustic-panel.png"] });
   assert.equal(missing.run("running"), true);
   missing.run("cafe.wifi=1;cafe.sound=1;drawRoomUpgrades(ctx)");
 });
@@ -1493,4 +1493,26 @@ test("page and generated supply artwork point to existing project files", async 
       fs.existsSync(path.join(__dirname, "..", "assets", asset.file)),
       `documented artwork exists: ${asset.file}`
     );
+});
+
+test("installed room upgrades fit the wall and rest on the counter without covering other equipment", async () => {
+  const { run, paint, draws } = await game();
+  for (let level = 1; level <= 3; level++) {
+    paint.length = 0;
+    const start = draws.length;
+    run(`cafe.sound=${level};cafe.wifi=1;drawRoomUpgrades(ctx)`);
+    const images = paint.filter((p) => p.kind === "image");
+    const calls = draws.slice(start);
+    const panels = calls.filter(
+      (_, i) => images[i].image === run("sceneAssets.soundUpgrade.image")
+    );
+    assert.equal(panels.length, level, "one installed panel per sound level");
+    for (const d of panels) {
+      assert(d[4] >= 210 && d[4] + d[6] <= 280, "panels sit between the day label and the plant");
+      assert(d[5] >= 4 && d[5] + d[7] <= 45, "panels fit above the wall trim");
+    }
+    const router = calls[images.findIndex((p) => p.image === run("sceneAssets.wifiUpgrade.image"))];
+    assert(router[4] >= 600 && router[4] + router[6] < 645, "router clears the pastry cabinet");
+    assert(Math.abs(router[5] + router[7] - 184) < 0.001, "router rests on the counter surface");
+  }
 });
