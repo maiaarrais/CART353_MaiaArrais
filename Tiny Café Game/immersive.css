@@ -1062,3 +1062,21 @@
     flex: 1 1 180px;
   }
 }
+
+/* Painted artwork keeps its original proportions. */
+.primary .button-art {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+}
+.primary:has(.button-art)::before {
+  content: none;
+}
+#play .counter-control img,
+.live-special-art {
+  object-fit: contain;
+}
+.welcome-sign > img {
+  object-fit: contain;
+  filter: drop-shadow(0 3px 2px #49372e22);
+}

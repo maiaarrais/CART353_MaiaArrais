@@ -213,7 +213,7 @@ function renderSpecialCards() {
           title="${detail}"
         >
           <img
-            src="assets/ui-${image}.svg"
+            src="assets/ui-${image}-painted.png"
             alt=""
           /><strong>${name}</strong><small>${detail}</small>
         </button>`
@@ -1654,6 +1654,139 @@ cafe.tableLayout = tablePositions;
 cafe.tableLayoutVersion = 2;
 saveGame();
 
+for (const [name, asset] of Object.entries({
+  wifiUpgrade: { file: "shop-wifi-painted.png", crop: [0, 0, 512, 341], optional: true },
+  soundUpgrade: { file: "shop-acoustics-painted.png", crop: [0, 0, 512, 341], optional: true }
+}))
+  sceneAssets[name] = asset;
+
+// Follow the trouser seam from the upper legs to the gap between the shoes.
+const walkingArtwork = {
+  student: [
+    [978, 1200],
+    [964, 1450],
+    [927, 1670],
+    [939, 1750],
+    [932, 1820],
+    [942, 1909]
+  ],
+  social: [
+    [988, 1190],
+    [980, 1440],
+    [958, 1625],
+    [980, 1690],
+    [967, 1750],
+    [990, 1805],
+    [1002, 1891]
+  ],
+  regular: [
+    [974, 1210],
+    [990, 1410],
+    [1010, 1600],
+    [1043, 1730],
+    [1035, 1810],
+    [1024, 1880],
+    [1024, 1942]
+  ],
+  regular2: [
+    [1032, 1210],
+    [1025, 1430],
+    [1001, 1650],
+    [1022, 1730],
+    [1011, 1790],
+    [1035, 1860],
+    [1040, 1932]
+  ],
+  barista: [
+    [1052, 1290],
+    [1068, 1450],
+    [1087, 1620],
+    [1103, 1725],
+    [1110, 1847]
+  ],
+  barista2: [
+    [1004, 1320],
+    [1003, 1530],
+    [996, 1750],
+    [1004, 1899]
+  ],
+  manager: [
+    [1000, 1200],
+    [1016, 1410],
+    [1038, 1640],
+    [1050, 1780],
+    [1060, 1910]
+  ],
+  baristaWorkcarry: [
+    [136, 354],
+    [132, 410],
+    [130, 465],
+    [130, 498]
+  ],
+  barista2Workcarry: [
+    [130, 856],
+    [129, 910],
+    [130, 970],
+    [130, 1008]
+  ],
+  managerWorkcarry: [
+    [135, 1310],
+    [130, 1410],
+    [128, 1490],
+    [128, 1526]
+  ]
+};
+walkingArtwork.baristaKai = walkingArtwork.barista2;
+walkingArtwork.baristaKaiWorkcarry = walkingArtwork.barista2Workcarry;
+for (const [name, points] of Object.entries(walkingArtwork)) {
+  const asset = sceneAssets[name],
+    [x, y, width, height] = asset.crop;
+  asset.walkBoundary = points.map(([px, py]) => [(px - x) / width, (py - y) / height]);
+}
+
+function prepareWalkingLayers(asset) {
+  if (!asset.walkBoundary) return;
+  const boundary = asset.fallback
+    ? [
+        [0.5, 0.7],
+        [0.5, 1]
+      ]
+    : asset.walkBoundary;
+  const seam = boundary[0][1];
+  const overlap = 0.025;
+  const width = asset.image.width,
+    fullHeight = asset.image.height;
+  const height = fullHeight * (1 - seam + overlap);
+  const layers = [-1, 1].map((side) => {
+    const layer = document.createElement("canvas");
+    layer.width = width;
+    layer.height = Math.ceil(height);
+    const context = layer.getContext("2d");
+    const edge = side < 0 ? 0 : width;
+    context.beginPath();
+    context.moveTo(edge, 0);
+    context.lineTo(boundary[0][0] * width, 0);
+    for (const [x, y] of boundary) context.lineTo(x * width, (y - seam + overlap) * fullHeight);
+    context.lineTo(boundary.at(-1)[0] * width, layer.height);
+    context.lineTo(edge, layer.height);
+    context.closePath();
+    context.clip();
+    context.drawImage(
+      asset.image,
+      0,
+      fullHeight * (seam - overlap),
+      width,
+      height,
+      0,
+      0,
+      width,
+      height
+    );
+    return layer;
+  });
+  asset.walkLayers = { seam, overlap, split: boundary[0][0], height, layers };
+}
+
 // Cache cropped sprites at scene resolution; source PNGs remain untouched.
 // Explicit bounds also work when index.html is opened through a file URL.
 function prepareCharacterAsset(asset) {
@@ -1663,6 +1796,7 @@ function prepareCharacterAsset(asset) {
   sprite.getContext("2d").drawImage(asset.image, ...asset.crop, 0, 0, sprite.width, sprite.height);
   asset.image = sprite;
   asset.crop = [0, 0, sprite.width, sprite.height];
+  prepareWalkingLayers(asset);
 }
 
 // A missing portrait should not prevent opening the café.
@@ -1697,6 +1831,7 @@ function fallbackCharacter(asset) {
   asset.image = sprite;
   asset.crop = [0, 0, 128, 384];
   asset.fallback = true;
+  prepareWalkingLayers(asset);
 }
 
 const failedAssets = [];
@@ -2955,7 +3090,7 @@ function supplyMarkup(setup = false) {
       >
         <div class="supply-art">
           <img
-            src="assets/ui-${key}.svg"
+            src="assets/ui-${key}-painted.png"
             alt=""
           /><strong aria-label="${inventory[key]} ${pack.name}"
             >${inventory[key]}<small> / ${pack.max}</small></strong
@@ -3448,7 +3583,7 @@ function counterMarkup() {
         ? /* HTML */ `<div class="counter-special">
             <img
               class="live-special-art"
-              src="assets/ui-${dailySpecial.kind === "quick" ? "quick" : "pastry"}.svg"
+              src="assets/ui-${dailySpecial.kind === "quick" ? "quick" : "pastry"}-painted.png"
               alt=""
             /><strong
               >${dailySpecial.kind === "quick" ? "Express espresso" : "Coffee + pastry"} ·
@@ -3463,7 +3598,7 @@ function counterMarkup() {
               Pause promotion
             </button>
           </div>`
-        : '<div class="counter-special"><img class="live-special-art" src="assets/ui-cup.svg" alt=""><strong>House menu</strong><small>Choose a special before opening.</small></div>';
+        : '<div class="counter-special"><img class="live-special-art" src="assets/ui-cup-painted.png" alt=""><strong>House menu</strong><small>Choose a special before opening.</small></div>';
   } else content = counterOrderMarkup();
   const fault = problems.find((p) => p.kind === "machine");
   return (
@@ -3497,11 +3632,11 @@ function renderOperations() {
   if (status.dataset.key !== statusKey) {
     status.dataset.key = statusKey;
     status.innerHTML = /* HTML */ `<img
-        src="assets/ui-cups.svg"
+        src="assets/ui-cups-painted.png"
         alt=""
       /><span>${stock.cups}<small> cups</small></span
       ><img
-        src="assets/ui-milk.svg"
+        src="assets/ui-milk-painted.png"
         alt=""
       /><span>${stock.milk}<small> milk</small></span
       ><span class="tray-count">☕ ${carriedTickets().length}/${trayCapacity}</span
@@ -5722,9 +5857,14 @@ setupCanvasEl.addEventListener("click", (event) => {
 // Purchases have a visible home in both the shop preview and the live room.
 function drawRoomUpgrades(context) {
   context.save();
+  const paintedSound = sceneAssets.soundUpgrade.image?.width;
+  const paintedWifi = sceneAssets.wifiUpgrade.image?.width;
+  if (cafe.sound > 0 && paintedSound)
+    drawAsset("soundUpgrade", 145, 24, 95 + cafe.sound * 12, context);
+  if (cafe.wifi > 0 && paintedWifi) drawAsset("wifiUpgrade", 641, 39, 66, context);
   context.strokeStyle = "#49372e";
   context.lineWidth = 1.5;
-  if (cafe.sound > 0) {
+  if (cafe.sound > 0 && !paintedSound) {
     for (let i = 0; i < cafe.sound; i++) {
       context.fillStyle = i % 2 ? "#9c7653" : "#788052";
       context.beginPath();
@@ -5741,7 +5881,7 @@ function drawRoomUpgrades(context) {
       context.strokeStyle = "#49372e";
     }
   }
-  if (cafe.wifi > 0) {
+  if (cafe.wifi > 0 && !paintedWifi) {
     context.fillStyle = "#f5ead6";
     context.beginPath();
     context.roundRect(655, 53, 40, 17, 4);
@@ -5954,8 +6094,8 @@ function drawCafe(target = canvas, preview = false) {
 let artworkLoaded = false;
 assetsReady.then(() => {
   artworkLoaded = Object.values(sceneAssets)
-    .filter((asset) => !asset.character)
-    .every((asset) => asset.image.complete && asset.image.naturalWidth > 0);
+    .filter((asset) => !asset.character && !asset.optional)
+    .every((asset) => asset.image?.complete && asset.image.naturalWidth > 0);
   updateSetupPreview();
 });
 
@@ -6120,33 +6260,28 @@ function drawCharacter(
       height * 0.65 + 0.7
     );
     context.restore();
-  } else if (!walking || reducedSceneMotion) {
+  } else if (!walking || reducedSceneMotion || walkWeight <= 0 || !asset.walkLayers) {
     context.drawImage(asset.image, 0, 0, sw, sh, -width / 2, -height, width, height);
   } else {
-    // Below the apron/trouser seam, each leg pivots independently. Rendering
-    // the torso last covers the attachment; there is no whole-body rocking.
-    const seam = name.startsWith("barista") ? 0.7 : 0.65;
+    const { seam, overlap, split, layers, height: sourceLegHeight } = asset.walkLayers;
     const legHeight = height * (1 - seam);
-    // Carrying poses include a tray beside the body. Their image centre is
-    // different from the gap between the feet, so use the measured foot anchor.
-    const split = asset.anchorX ?? 0.5;
     const splitX = width * (split - 0.5);
-    for (const side of [-1, 1]) {
-      const pivotX = splitX + side * height * 0.04;
+    for (const [index, side] of [-1, 1].entries()) {
+      const pivotX = splitX + side * height * 0.035;
       context.save();
       context.translate(pivotX, -legHeight);
-      context.rotate(pose.stride * side * 0.13);
+      context.rotate(pose.stride * side * 0.085);
       const lift = side < 0 ? pose.liftLeft : pose.liftRight;
       context.drawImage(
-        asset.image,
-        side < 0 ? 0 : sw * split,
-        sh * seam,
-        sw * (side < 0 ? split : 1 - split),
-        sh * (1 - seam),
-        (side < 0 ? -width / 2 : splitX) - pivotX,
-        -0.7,
-        width * (side < 0 ? split : 1 - split),
-        legHeight - lift + 0.7
+        layers[index],
+        0,
+        0,
+        sw,
+        sourceLegHeight,
+        -width / 2 - pivotX,
+        -height * overlap - lift * 0.35,
+        width,
+        legHeight + height * overlap
       );
       context.restore();
     }

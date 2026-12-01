@@ -93,6 +93,7 @@ async function game({
     naturalWidth = 2048;
     complete = true;
     set src(value) {
+      assert(fs.existsSync(path.join(__dirname, "..", value)), `asset exists: ${value}`);
       queueMicrotask(() =>
         missing.some((name) => value.endsWith(name)) ? this.onerror() : this.onload()
       );
@@ -362,7 +363,7 @@ test("visual special selection preserves pricing and stock rules", async () => {
   assert.equal(run("cafe.special.kind"), "pastry");
   assert.equal(run("cafe.special.price"), 8);
   assert.match(elements.get("specialCards").innerHTML, /aria-pressed="true"/);
-  assert.match(elements.get("setupSupplies").innerHTML, /ui-milk.svg/);
+  assert.match(elements.get("setupSupplies").innerHTML, /ui-milk-painted\.png/);
   const before = run("cafe.budget");
   run('restock("milk",false,true)');
   assert.equal(run("cafe.budget"), before - 4);
@@ -999,16 +1000,57 @@ test("staff respond to a new order promptly and cross the room within a short se
   assert.equal(run("walkingPose(43,2,0).bob"), 0);
 });
 
-test("carrying strides split at the feet rather than the centre of the tray artwork", async () => {
-  const { run, draws } = await game();
-  const before = draws.length;
-  run("drawCharacter('baristaWorkcarry',300,300,114,ctx,{walking:true,distance:33})");
-  const legs = draws.slice(before, before + 2);
-  const split = run("sceneAssets.baristaWorkcarry.anchorX");
-  const sourceWidth = run("sceneAssets.baristaWorkcarry.image.width");
-  assert(Math.abs(legs[0][2] - sourceWidth * split) < 1e-9);
-  assert(Math.abs(legs[1][0] - sourceWidth * split) < 1e-9);
-  assert(Math.abs(legs[0][2] + legs[1][2] - sourceWidth) < 1e-9, "both legs remain complete");
+test("walking draws masked legs without cutting either shoe into rectangular pieces", async () => {
+  const { run, draws, paint } = await game();
+  for (const name of [
+    "student",
+    "social",
+    "regular",
+    "regular2",
+    "barista",
+    "barista2",
+    "baristaKai",
+    "manager",
+    "baristaWorkcarry",
+    "barista2Workcarry",
+    "managerWorkcarry"
+  ]) {
+    const before = draws.length;
+    paint.length = 0;
+    run(`drawCharacter('${name}',300,300,114,ctx,{walking:true,distance:33})`);
+    const legs = draws.slice(before, before + 2);
+    const width = run(`sceneAssets.${name}.image.width`);
+    assert.equal(legs.length, 2);
+    assert.equal(legs[0][0], 0);
+    assert.equal(legs[1][0], 0);
+    assert.equal(legs[0][2], width);
+    assert.equal(legs[1][2], width, "the full shoe is kept in its leg mask");
+    assert.equal(paint[0].image, run(`sceneAssets.${name}.walkLayers.layers[0]`));
+    assert.equal(paint[1].image, run(`sceneAssets.${name}.walkLayers.layers[1]`));
+  }
+});
+
+test("leg boundaries follow the trousers and keep off-centre shoes on the correct side", async () => {
+  const { run } = await game();
+  for (const [name, x, y, side] of [
+    ["student", 925, 1860, -1],
+    ["student", 970, 1855, 1],
+    ["social", 975, 1855, -1],
+    ["social", 1040, 1855, 1],
+    ["regular", 1000, 1900, -1],
+    ["regular", 1070, 1900, 1]
+  ]) {
+    assert.equal(
+      run(`(()=>{const asset=sceneAssets['${name}'];const crop={student:[604,134,603,1775],social:[659,151,558,1740],regular:[787,106,489,1836]}['${name}'];
+      const y=(${y}-crop[1])/crop[3],x=(${x}-crop[0])/crop[2];const points=asset.walkBoundary;
+      const i=points.findIndex(p=>p[1]>=y);const a=points[Math.max(0,i-1)],b=points[i];
+      const boundary=a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]);return x<boundary?-1:1;})()`),
+      side,
+      `${name}: shoe point belongs to its own leg`
+    );
+  }
+  for (const name of ["student", "social", "regular", "regular2", "manager"])
+    assert(run(`sceneAssets.${name}.walkLayers.seam<.63`), "movement begins at the upper legs");
 });
 
 test("cup sounds follow the visual arrival at slow pace and survive a mid-handoff pause", async () => {
@@ -1416,4 +1458,39 @@ test("seating finishes in the room and expired parties clear the seating prompt"
   );
   assert.equal(run("focus.kind"), "none");
   assert.equal(elements.get("seatingPrompt").hidden, true);
+});
+
+test("painted room upgrades appear only after purchase and missing optional art keeps the game usable", async () => {
+  const { run, paint } = await game();
+  paint.length = 0;
+  run("cafe.wifi=0;cafe.sound=0;drawRoomUpgrades(ctx)");
+  assert.equal(paint.filter((p) => p.kind === "image").length, 0);
+  run("cafe.wifi=1;cafe.sound=2;drawRoomUpgrades(ctx)");
+  assert(paint.some((p) => p.image === run("sceneAssets.wifiUpgrade.image")));
+  assert(paint.some((p) => p.image === run("sceneAssets.soundUpgrade.image")));
+  const missing = await game({ missing: ["shop-wifi-painted.png", "shop-acoustics-painted.png"] });
+  assert.equal(missing.run("running"), true);
+  missing.run("cafe.wifi=1;cafe.sound=1;drawRoomUpgrades(ctx)");
+});
+
+test("page and generated supply artwork point to existing project files", async () => {
+  const { run, elements } = await game({ autoStart: false });
+  run("renderSpecialCards()");
+  const html =
+    fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8") +
+    elements.get("specialCards").innerHTML +
+    run("supplyMarkup(true)");
+  const references = [...html.matchAll(/(?:src|href)="([^"#]+)"/g)].map((m) => m[1]);
+  for (const ref of references) {
+    if (/^(https?:|data:)/.test(ref)) continue;
+    assert(fs.existsSync(path.join(__dirname, "..", ref)), `page asset exists: ${ref}`);
+  }
+  const record = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "artwork.json"), "utf8")
+  );
+  for (const asset of record.assets)
+    assert(
+      fs.existsSync(path.join(__dirname, "..", "assets", asset.file)),
+      `documented artwork exists: ${asset.file}`
+    );
 });
