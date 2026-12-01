@@ -38,6 +38,8 @@ const startingCafe = {
 const freshCafeTemplate = JSON.stringify(startingCafe);
 let lastLifeChange = 0;
 let cafe;
+let shiftStateReady = false;
+let checkpointElapsed = 0;
 
 try {
   cafe = {
@@ -63,10 +65,276 @@ cafe.special.limit = Math.max(1, Math.min(10, Math.floor(Number(cafe.special.lim
 
 function saveGame() {
   try {
+    if (shiftStateReady && running) cafe.activeShift = captureShift();
     localStorage.setItem("cafeSave", JSON.stringify(cafe));
+    checkpointElapsed = 0;
   } catch (error) {
     console.warn("Progress could not be saved in this browser.", error);
   }
+}
+
+// Staff are paid for a booked shift. Experience belongs to each employee,
+// so old saves and new hires both start fairly at the entry wage.
+let shiftPayroll = [];
+function completedShifts(member) {
+  return Math.max(0, Math.floor(Number(member.shifts) || 0));
+}
+function staffWage(member) { return Math.min(7, 4 + Math.floor(completedShifts(member) / 4)); }
+function scheduledStaff() { return cafe.staff.filter(member => member.onShift !== false); }
+function payrollTotal() { return scheduledStaff().reduce((sum, member) => sum + staffWage(member), 0); }
+function toggleShift(index) {
+  if (running || startingDay || !cafe.staff[index]) return;
+  cafe.staff[index].onShift = cafe.staff[index].onShift === false;
+  saveGame(); updateSetup();
+}
+function renderShiftPlanner() {
+  const total = payrollTotal();
+  document.getElementById("shiftTotal").textContent = `$${total} / shift`;
+  document.getElementById("shiftRoster").innerHTML = cafe.staff.map((member, index) => {
+    const shifts = completedShifts(member), wage = staffWage(member);
+    const raise = wage < 7 ? `${4 - shifts % 4} shifts to $${wage + 1}` : "Top wage";
+    return `<button class="roster-member ${member.onShift === false ? "off-shift" : ""}" onclick="toggleShift(${index})" aria-pressed="${member.onShift !== false}" aria-label="${esc(member.name)}, $${wage} per shift, ${raise}, ${member.onShift === false ? "off today" : "working today"}"><img src="assets/${member.name === "Juno" ? "Barista1.png" : member.name === "Rue" ? "barista2.png" : "Manager.png"}" alt=""><span><b>${esc(member.name)}</b><small>$${wage} · ${raise}</small></span><span class="shift-check" aria-hidden="true">${member.onShift === false ? "−" : "✓"}</span></button>`;
+  }).join("");
+  document.getElementById("shiftNote").textContent = total > cafe.budget
+    ? "Choose fewer baristas to afford this shift. You can also work solo."
+    : total ? `$${total} paid on opening · $${cafe.budget - total} left for supplies` : "Solo shift · you take orders, brew and deliver.";
+  document.getElementById("openCafeButton").disabled = total > cafe.budget;
+}
+function chooseSpecial(kind) {
+  if (running) return;
+  document.getElementById("specialKind").value = kind;
+  setDailySpecial();
+}
+function renderSpecialCards() {
+  document.getElementById("specialCards").innerHTML = [
+    ["none", "cup", "House menu", "Your regular coffees"],
+    ["quick", "quick", "Espresso", "Quick visits · 3s"],
+    ["pastry", "pastry", "Coffee + pastry", "+5 mood · 1 pastry"]
+  ].map(([kind, image, name, detail]) => `<button class="special-card" onclick="chooseSpecial('${kind}')" aria-pressed="${cafe.special.kind === kind}" title="${detail}"><img src="assets/ui-${image}.svg" alt=""><strong>${name}</strong><small>${detail}</small></button>`).join("");
+}
+function renderPauseButton() {
+  const button = document.getElementById("pauseButton");
+  button.innerHTML = `<span aria-hidden="true">${paused ? "▷" : "Ⅱ"}</span>`;
+  button.setAttribute("aria-label", paused ? "Resume game" : "Pause game");
+  button.title = paused ? "Resume game" : "Pause game";
+  button.setAttribute("aria-pressed", String(paused));
+}
+async function toggleFullscreen() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { managerFeedback("Fullscreen is unavailable in this browser. The café already uses the window width."); }
+}
+
+// The room owns its HUD and drawers; the browser page only holds the wordmark and hearts.
+function closeSceneDrawer() {
+  document.getElementById("sceneStage").dataset.drawer = "";
+  for (const name of ["attention", "team", "journal"]) {
+    document.getElementById(`${name}Drawer`).hidden = true;
+    document.getElementById(`${name}Toggle`).setAttribute("aria-expanded", "false");
+  }
+}
+function toggleSceneDrawer(name) {
+  const wasOpen = document.getElementById("sceneStage").dataset.drawer === name;
+  openFocus("none");
+  closeSceneDrawer();
+  if (wasOpen || !["attention", "team", "journal"].includes(name)) return;
+  document.getElementById("sceneStage").dataset.drawer = name;
+  document.getElementById(`${name}Drawer`).hidden = false;
+  document.getElementById(`${name}Toggle`).setAttribute("aria-expanded", "true");
+}
+function updateAttentionBadge() {
+  const count = waitingParties.length + requests.length + problems.filter(p => !p.assigned).length;
+  document.getElementById("attentionCount").textContent = count;
+  const button = document.getElementById("attentionToggle");
+  button.dataset.urgent = String(waitingParties.some(p => p.wait < 7) || problems.some(p => !p.assigned));
+  button.setAttribute("aria-label", `${waitingParties.length} waiting parties, ${requests.length} requests, ${problems.filter(p => !p.assigned).length} problems. Open café board.`);
+}
+function requestNewGame() {
+  if (running || startingDay) return;
+  document.getElementById("newGameDialog").showModal();
+}
+function startNewGame() {
+  if (running || startingDay) return;
+  cafe = JSON.parse(freshCafeTemplate);
+  tablePositions = createTableLayout();
+  cafe.tableLayout = tablePositions;
+  cafe.tableLayoutVersion = 2;
+  shiftPayroll = [];
+  activeDayMission = null;
+  lastLifeChange = 0;
+  closeSceneDrawer();
+  document.getElementById("newGameDialog").close();
+  document.getElementById("message").textContent = "";
+  saveGame();
+  showScreen("scenario");
+}
+
+// Keep the café and active shift in one localStorage record. This makes wage
+// reservation, stock spending and the resumable simulation one atomic write.
+function captureShift() {
+  return {
+    version: 1,
+    day: cafe.day,
+    state: {
+      customers, dirtyTables, focus, counterTab, quietTable, walkInsHeldFor, walkInHoldCooldown,
+      floatingNotes, actionEffects, gameSpeed, waitingParties, partyNumber, timeLeft, spawnTimer,
+      customerNumber, story, emergenceClock, visitors, sales, noise, selectedCustomer,
+      tickets, stock, dailySpecial, managerTask, managerActor, deliveries, problems,
+      operationNumber, nextProblemIn, problemSequence, operationsStats, outcomes, effects,
+      arrivals, satisfactionTotal, completedVisits, customerSpending, activeDayMission,
+      missionStats, requests, reservations, liveAct, requestSeq, nextRequestIn, reviews,
+      shiftPayroll, recentEvents,
+      staff: staff.map(member => ({
+        ...member,
+        job: member.job ? { ...member.job, tickets: undefined,
+          ticketIds: member.job.tickets?.map(ticket => ticket.id) } : null
+      })),
+      links: links.map(link => ({ a: link.a.id, b: link.b.id, kind: link.kind })),
+      seenLinks: [...seenLinks],
+      maps: Object.fromEntries([
+        ["episodes", neighbourEpisodes], ["cooldowns", neighbourCooldowns],
+        ["reactions", neighbourReactions], ["flashes", connectionFlashes],
+        ["moments", emergenceMoments], ["relief", neighbourRelief], ["exposure", neighbourExposure]
+      ].map(([key, value]) => [key, [...value]]))
+    }
+  };
+}
+
+function validShift(snapshot) {
+  if (!snapshot || snapshot.version !== 1 || snapshot.day !== cafe.day || cafe.lives <= 0) return false;
+  const state = snapshot.state;
+  if (!state || typeof state !== "object") return false;
+  const numbers = ["timeLeft", "spawnTimer", "partyNumber", "customerNumber", "emergenceClock",
+    "visitors", "sales", "noise", "walkInsHeldFor", "walkInHoldCooldown", "operationNumber",
+    "nextProblemIn", "problemSequence", "satisfactionTotal", "completedVisits", "requestSeq", "nextRequestIn"];
+  if (!numbers.every(key => Number.isFinite(state[key])) || state.timeLeft < 0 || state.timeLeft > 60 ||
+      ![0.65, 1].includes(state.gameSpeed)) return false;
+  const lists = ["customers", "dirtyTables", "floatingNotes", "actionEffects", "waitingParties", "story",
+    "tickets", "staff", "deliveries", "problems", "requests", "reservations", "reviews", "shiftPayroll",
+    "recentEvents", "links", "seenLinks"];
+  if (!lists.every(key => Array.isArray(state[key]))) return false;
+  const records = ["stock", "managerActor", "operationsStats", "outcomes", "effects", "arrivals",
+    "customerSpending", "activeDayMission", "missionStats", "maps", "focus"];
+  if (!records.every(key => state[key] && typeof state[key] === "object" && !Array.isArray(state[key]))) return false;
+  if (!["episodes", "cooldowns", "reactions", "flashes", "moments", "relief", "exposure"].every(key =>
+    Array.isArray(state.maps[key]) && state.maps[key].every(pair => Array.isArray(pair) && pair.length === 2))) return false;
+  if (!Object.keys(supplyPacks).every(key => Number.isInteger(state.stock[key]) &&
+      state.stock[key] >= 0 && state.stock[key] <= supplyPacks[key].max)) return false;
+  if (!state.customers.every(customer => customer && Number.isInteger(customer.id) &&
+      customerTypes[customer.type] && Number.isInteger(customer.table) && customer.table >= 0 &&
+      customer.table < cafe.tables && Number.isFinite(customer.x) && Number.isFinite(customer.y))) return false;
+  if (new Set(state.customers.map(customer => customer.id)).size !== state.customers.length) return false;
+  if (!state.staff.every(member => member && typeof member.name === "string" &&
+      (!member.job || !member.job.ticketIds || member.job.ticketIds.every(id => state.tickets.some(ticket => ticket.id === id))))) return false;
+  return state.shiftPayroll.every(paid => paid && typeof paid.name === "string" &&
+    Number.isInteger(paid.wage) && paid.wage >= 4 && paid.wage <= 7);
+}
+
+function renderResumeOption() {
+  const pending = !!cafe.activeShift;
+  const valid = pending && validShift(cafe.activeShift);
+  const button = document.getElementById("resumeShiftButton");
+  const note = document.getElementById("resumeSummary");
+  document.getElementById("prepareCafeButton").hidden = pending;
+  button.hidden = !pending;
+  button.disabled = pending && !valid;
+  note.hidden = !pending;
+  if (valid) {
+    button.textContent = "Resume shift";
+    note.textContent = `Day ${cafe.day} · ${Math.ceil(cafe.activeShift.state.timeLeft)}s left · Team already paid`;
+  } else if (pending) {
+    note.textContent = "This saved shift could not be read. Your save has been kept; use New game if you want to reset it.";
+  }
+}
+
+function restoreShift(snapshot) {
+  // Detach the restored objects from the last saved snapshot before they mutate.
+  const state = JSON.parse(JSON.stringify(snapshot.state));
+  ({ customers, dirtyTables, focus, counterTab, quietTable, walkInsHeldFor, walkInHoldCooldown,
+    floatingNotes, actionEffects, gameSpeed, waitingParties, partyNumber, timeLeft, spawnTimer,
+    customerNumber, story, emergenceClock, visitors, sales, noise, selectedCustomer,
+    tickets, stock, dailySpecial, managerTask, managerActor, deliveries, problems,
+    operationNumber, nextProblemIn, problemSequence, operationsStats, outcomes, effects,
+    arrivals, satisfactionTotal, completedVisits, customerSpending, activeDayMission,
+    missionStats, requests, reservations, liveAct, requestSeq, nextRequestIn, reviews,
+    shiftPayroll, staff } = state);
+  // Ticket identity is shared by the tray, service queue and each staff job.
+  // JSON duplicates objects; reconnect them so delivery still serves exactly once.
+  staff.forEach(member => {
+    if (!member.job) return;
+    if (member.job.ticketIds) member.job.tickets = member.job.ticketIds.map(id => tickets.find(ticket => ticket.id === id));
+    delete member.job.ticketIds;
+  });
+  links = state.links.map(link => ({ ...link, a: findCustomer(link.a), b: findCustomer(link.b) }))
+    .filter(link => link.a && link.b);
+  seenLinks = new Set(state.seenLinks);
+  neighbourEpisodes = new Map(state.maps.episodes);
+  neighbourCooldowns = new Map(state.maps.cooldowns);
+  neighbourReactions = new Map(state.maps.reactions);
+  connectionFlashes = new Map(state.maps.flashes);
+  emergenceMoments = new Map(state.maps.moments);
+  neighbourRelief = new Map(state.maps.relief);
+  neighbourExposure = new Map(state.maps.exposure);
+  guestDrag = null;
+  suppressCanvasClick = false;
+  hoveredTable = null;
+  previewTable = null;
+  closeSceneDrawer();
+  // Open the saved situation again, if it is still relevant, but leave time paused.
+  const savedFocus = { ...focus };
+  focus = { kind: "none", id: null };
+  paused = true;
+  running = true;
+  renderPlayHeading();
+  renderPauseButton();
+  document.getElementById("speedControl").value = String(gameSpeed);
+  renderStaff();
+  renderInbox();
+  renderBoard();
+  renderWaiting();
+  document.getElementById("eventLog").innerHTML = "";
+  recentEvents = [];
+  for (const event of state.recentEvents.slice().reverse()) addEvent(event.message, event.warning);
+  phaseIndex = -1;
+  updatePhase(false);
+  openFocus(savedFocus.kind, savedFocus.id);
+  showScreen("play");
+  document.getElementById("actionFeedback").textContent = "Shift restored · paused. Press play when you’re ready.";
+  updateLiveStats();
+  drawCafe();
+  drawCustomers();
+}
+
+async function resumeDay() {
+  if (running || startingDay) return;
+  if (!validShift(cafe.activeShift)) { renderResumeOption(); return; }
+  startingDay = true;
+  const button = document.getElementById("resumeShiftButton");
+  button.disabled = true;
+  await assetsReady;
+  startingDay = false;
+  button.disabled = false;
+  if (failedAssets.length) {
+    document.getElementById("resumeSummary").textContent = `Could not load: ${failedAssets.join(", ")}. Reload to try resuming again.`;
+    return;
+  }
+  restoreShift(cafe.activeShift);
+  saveGame();
+  lastFrame = performance.now();
+  animationFrameId = requestAnimationFrame(gameLoop);
+}
+
+function renderPlayHeading() {
+  const mission = activeDayMission;
+  document.getElementById("activeMission").textContent = `Day ${cafe.day} · ${mission.title}`;
+  document.getElementById("salesGoal").textContent = mission.sales;
+  document.getElementById("happyGoal").textContent = mission.happy;
+  document.getElementById("satisfactionGoal").textContent = mission.satisfaction;
+  document.getElementById("happyLabel").textContent = mission.targetType === "student" ? "Happy students" : mission.targetType === "social" ? "Happy social guests" : "Happy visits";
+  document.getElementById("liveSatisfactionLabel").textContent = (dailyFocuses[mission.focus] || dailyFocuses.balanced).experience;
+  document.getElementById("liveMusic").value = cafe.music;
+  document.getElementById("liveMusicValue").textContent = cafe.music;
 }
 
 // --------------------
@@ -142,7 +410,7 @@ function restartWithKeepsake(id) {
   if (!choice && !(id === "none" && choices.length === 0)) return;
   const fresh = JSON.parse(freshCafeTemplate);
   if (choice?.kind === "tables") fresh.tables++;
-  else if (choice?.kind === "staff") fresh.staff.push({ ...choice.member });
+  else if (choice?.kind === "staff") fresh.staff.push({ ...choice.member, shifts: 0, onShift: true });
   else if (choice?.kind === "wifi" || choice?.kind === "sound") fresh[choice.kind] = 1;
   if (choice) fresh.keepsake = { kind: choice.kind, name: choice.title };
   cafe = fresh;
@@ -334,8 +602,9 @@ function showScreen(name) {
   });
 
   nextScreen.classList.add("active");
+  window.scrollTo({ top: 0, behavior: "instant" });
 
-  if (name === "scenario") showMission();
+  if (name === "scenario") { showMission(); renderResumeOption(); }
   if (name === "setup") updateSetup();
   if (name === "gameOver") renderKeepsakes();
   renderLives();
@@ -373,6 +642,8 @@ function buyUpgrade(item, cost) {
 
 function updateSetup() {
   renderSetupMission();
+  renderShiftPlanner();
+  renderSpecialCards();
   document.getElementById("budget").textContent = cafe.budget;
   document.getElementById("staffCount").textContent = cafe.staff.length;
   const hire = document.getElementById("hireButton");
@@ -381,7 +652,7 @@ function updateSetup() {
   document.getElementById("staffPrice").textContent = cafe.staff.length >= 3 ? "Full" : "$60";
   const candidate = nextHire();
   document.getElementById("shopBaristaName").textContent = candidate ? `Hire ${candidate.name}` : "Team complete";
-  document.getElementById("shopBaristaTraits").textContent = candidate ? describeStaff(candidate) : "Everyone is hired";
+  document.getElementById("shopBaristaTraits").textContent = candidate ? "$4 / shift · " + describeStaff(candidate) : "Everyone is hired";
   hire.setAttribute("aria-label", !candidate ? "Staff limit reached" : `Hire ${candidate.name} for 60 dollars; ${describeStaff(candidate)}${cafe.budget < 60 ? "; insufficient funds" : ""}`);
 
   ["tables", "wifi", "sound"].forEach(item => {
@@ -641,6 +912,7 @@ let walkInHoldCooldown = 0;
 let guestDrag = null;
 let suppressCanvasClick = false;
 let floatingNotes = [];
+let actionEffects = [];
 let paused = false;
 let gameSpeed = 0.65;
 let waitingParties = [];
@@ -655,6 +927,7 @@ let customerNumber = 0;
 const names = ["Ana", "Leo", "Mara", "Sam", "Iris", "Theo", "Noor", "Jules", "Pia", "Omar", "Lena", "Hugo", "Yara", "Ben", "Zoe", "Eli"];
 let links = [];          // live customer-to-customer effects, drawn in the room
 let seenLinks = new Set();
+let recentEvents = [];
 let story = [];          // cause-and-effect lines for the closing receipt
 let emergenceClock = 0;
 let neighbourEpisodes = new Map();
@@ -701,6 +974,11 @@ let missionStats = freshMissionStats();
 async function startDay() {
   if (cafe.lives <= 0) { showScreen("gameOver"); return; }
   if (running || startingDay) return;
+  if (cafe.activeShift) { await resumeDay(); return; }
+  if (payrollTotal() > cafe.budget) {
+    document.getElementById("message").textContent = "Choose fewer baristas in Today’s team, or work a solo shift.";
+    return;
+  }
   startingDay = true;
   document.getElementById("message").textContent = "Preparing the café artwork…";
   await assetsReady;
@@ -712,6 +990,7 @@ async function startDay() {
   }
   document.getElementById("message").textContent = "";
   if (animationFrameId !== null) cancelAnimationFrame(animationFrameId);
+  closeSceneDrawer();
   activeDayMission = buildDailyMission();
   missionStats = freshMissionStats();
 
@@ -727,12 +1006,13 @@ async function startDay() {
   walkInHoldCooldown = 0;
   previewTable = null;
   floatingNotes = [];
+  actionEffects = [];
   document.getElementById("focusControls").dataset.key = "";
   document.querySelector(".more-actions").open = false;
   partyNumber = 0;
   paused = false;
   gameSpeed = 0.65;
-  document.getElementById("pauseButton").textContent = "⏸ Pause";
+  renderPauseButton();
   document.getElementById("speedControl").value = "0.65";
 
   timeLeft = 60;
@@ -745,6 +1025,7 @@ async function startDay() {
   links = [];
   seenLinks = new Set();
   story = [];
+  recentEvents = [];
   emergenceClock = 0;
   neighbourEpisodes.clear();
   neighbourCooldowns.clear();
@@ -765,7 +1046,12 @@ async function startDay() {
   nextProblemIn = 12;
   problemSequence = 0;
   operationsStats = { restockCost: 0, specialSales: 0, specialSold: 0, trayServed: 0, fixed: 0, waste: 0, repeatSold: 0, repeatSales: 0 };
-  staff = cafe.staff.map(m => ({ ...m, role: "counter", energy: 100, cd: 2, rest: 0, grumpy: false, askedBreak: false }));
+  // Reserve wages before service so live purchases cannot spend staff pay.
+  shiftPayroll = scheduledStaff().map(member => ({ name: member.name, wage: staffWage(member) }));
+  const wages = shiftPayroll.reduce((sum, item) => sum + item.wage, 0);
+  cafe.budget -= wages;
+  document.getElementById("shiftPaid").textContent = wages ? `Team paid · $${wages}` : "Solo shift";
+  staff = scheduledStaff().map(m => ({ ...m, role: "counter", energy: 100, cd: 2, rest: 0, grumpy: false, askedBreak: false }));
   renderStaff();
   requests = [];
   reservations = [];
@@ -808,19 +1094,9 @@ async function startDay() {
   customerSpending = Object.fromEntries(Object.keys(customerTypes).map(type => [type, { served: 0, guests: 0, revenue: 0 }]));
 
   document.getElementById("eventLog").innerHTML = "";
-  const mission = activeDayMission;
-
-  document.getElementById("activeMission").textContent =
-    `Day ${cafe.day} · ${mission.title}`;
-  document.getElementById("salesGoal").textContent = mission.sales;
-  document.getElementById("happyGoal").textContent = mission.happy;
-  document.getElementById("satisfactionGoal").textContent = mission.satisfaction;
-  document.getElementById("happyLabel").textContent = mission.targetType === "student" ? "Happy students" : mission.targetType === "social" ? "Happy social guests" : "Happy visits";
-  document.getElementById("liveSatisfactionLabel").textContent = (dailyFocuses[mission.focus] || dailyFocuses.balanced).experience;
+  renderPlayHeading();
   document.querySelectorAll("#play details").forEach(details => { details.open = false; });
 
-  document.getElementById("liveMusic").value = cafe.music;
-  document.getElementById("liveMusicValue").textContent = cafe.music;
   document.getElementById("selectedCustomer").textContent = "None";
 
   running = true;
@@ -834,6 +1110,7 @@ async function startDay() {
   updateLiveStats();
   drawCafe();
   addEvent("The doors are open. Staff handle drinks; choose a waiting group to seat them.");
+  saveGame();
 
   lastFrame = performance.now();
   animationFrameId = requestAnimationFrame(gameLoop);
@@ -844,6 +1121,8 @@ async function startDay() {
 // --------------------
 
 function addEvent(message, warning = false) {
+  recentEvents.unshift({ message, warning });
+  recentEvents = recentEvents.slice(0, 8);
   document.getElementById("gameMessage").textContent = message;
 
   const log = document.getElementById("eventLog");
@@ -1050,6 +1329,10 @@ function updateOrderStatus() {
 function takeOrder(customer, by) {
   if (by && (by.rest > 0 || by.assignment)) return false;
   if (!needsDrink(customer) || tickets.some(t => t.id === customer.id)) return false;
+  if (customer.usual && !customer.usualAsked) {
+    customer.usualAsked = true;
+    story.push(`${customer.name} asked for the usual.`);
+  }
   const repeat = !!customer.repeatPending;
   let special = null;
   if (!repeat && specialAvailable() && !customer.usual && Math.random() < 0.65) {
@@ -1108,14 +1391,6 @@ function startBrew() {
 }
 
 function updateTickets(dt) {
-  const working = staff.find(m => m.rest <= 0 && !m.assignment);
-  if (working) customers.filter(needsDrink).forEach(c => {
-    if (c.usual && !c.usualAsked) {
-      c.usualAsked = true;
-      story.push(`${c.name} asked for the usual.`);
-    }
-    takeOrder(c, working);
-  });
   tickets.forEach(t => {
     if (t.state !== "brewing" || problems.some(p => p.kind === "machine")) return;
     t.timer -= dt;
@@ -1136,6 +1411,11 @@ function serve(customer, by) {
   const repeat = !!ticket.repeat;
   tickets = tickets.filter(t => t !== ticket);
   customer.state = "drinking";
+  const source = by?.scene || (ticket.state === "carried" ? managerActor.scene : null);
+  const destination = tableDrinkPosition(customer);
+  customer.drinkPlacedAt = emergenceClock + (reducedSceneMotion ? 0 : 0.48);
+  queueActionEffect("serve", { from: source ? { x: source.x + 15, y: source.y - 47 } : destination,
+    to: destination, customerId: customer.id, drink: customer.drink }, 0.48);
   if (!repeat) {
     customer.waited = customer.timer;
     customer.timer = 0;
@@ -1542,11 +1822,11 @@ function supplyMarkup(setup = false) {
     const full = inventory[key] + pack.amount > pack.max;
     const pending = !setup && supplyPending(key);
     const funds = cafe.budget + (setup ? 0 : sales);
-    return `<div class="supply-row"><div><strong>${pack.name} <span class="${inventory[key] < 3 ? "stock-low" : ""}">${inventory[key]}</span></strong>
-      <small>Pack +${pack.amount} · $${pack.cost}${setup ? "" : ` · ${pack.time}s of your time`}</small></div>
-      <div class="supply-actions"><button onclick="restock('${key}',false,${setup})" ${full || pending || funds < pack.cost || !setup && managerTask ? "disabled" : ""}>${setup ? "Buy pack" : "Restock"}</button>
-      ${setup ? "" : `<button onclick="restock('${key}',true)" ${full || pending || funds < pack.cost + 4 ? "disabled" : ""}>Delivery · $${pack.cost + 4}</button>`}</div>
-      ${pending ? `<small id="delivery-${key}">Supply pack on its way</small>` : ""}</div>`;
+    return `<div class="supply-row visual-supply ${inventory[key] < 3 ? "stock-low" : ""}"><div class="supply-art"><img src="assets/ui-${key}.svg" alt=""><strong aria-label="${inventory[key]} ${pack.name}">${inventory[key]}<small> / ${pack.max}</small></strong></div>
+      <div class="supply-caption"><strong>${pack.name}</strong><meter min="0" max="${pack.max}" value="${inventory[key]}" low="3" optimum="${pack.max}" aria-label="${pack.name} stock"></meter></div>
+      <div class="supply-actions"><button onclick="restock('${key}',false,${setup})" title="${setup ? "Buy" : `Restock in ${pack.time}s`}: ${pack.amount} ${pack.name.toLowerCase()} for $${pack.cost}" ${full || pending || funds < pack.cost || !setup && managerTask ? "disabled" : ""}>+${pack.amount} · $${pack.cost}</button>
+      ${setup ? "" : `<button onclick="restock('${key}',true)" title="Urgent delivery in 4 seconds" ${full || pending || funds < pack.cost + 4 ? "disabled" : ""}>↗ $${pack.cost + 4}</button>`}</div>
+      ${pending ? `<small id="delivery-${key}">On its way…</small>` : ""}</div>`;
   }).join("");
 }
 
@@ -1632,6 +1912,7 @@ function resolveProblem(id) {
       addFloat(customer, "Wi-Fi fixed · +10 mood");
     }
   }
+  queueActionEffect("complete", { at: problemPosition(problem) }, 0.65);
   problems = problems.filter(p => p.id !== id);
   if (problem.kind === "spill" && !customers.some(c => c.table === problem.table && stillInside(c))) {
     dirtyTables = dirtyTables.filter(table => table !== problem.table);
@@ -1802,8 +2083,8 @@ function counterMarkup() {
       }).join("")}</div><div class="table-actions">${tables.map(table => `<button onclick="deliverTrayToTable(${table})" ${managerTask ? "disabled" : ""}>Serve T${table + 1}</button>`).join("")}</div>` : '<p class="muted">Your tray is empty.</p>');
   } else if (counterTab === "special") {
     content = dailySpecial && dailySpecial.kind !== "none"
-      ? `<div class="counter-special"><strong>${dailySpecial.kind === "quick" ? "Express espresso" : "Coffee + pastry"} · $${dailySpecial.price}</strong><small>${dailySpecial.remaining} left · ${dailySpecial.sold} served${dailySpecial.active ? "" : " · paused"}</small><button onclick="stopSpecial()" ${dailySpecial.active ? "" : "disabled"}>Pause promotion</button></div>`
-      : '<p class="muted">Usual menu today. Choose a special before opening.</p>';
+      ? `<div class="counter-special"><img class="live-special-art" src="assets/ui-${dailySpecial.kind === "quick" ? "quick" : "pastry"}.svg" alt=""><strong>${dailySpecial.kind === "quick" ? "Express espresso" : "Coffee + pastry"} · $${dailySpecial.price}</strong><small>${dailySpecial.remaining} left · ${dailySpecial.sold} served${dailySpecial.active ? "" : " · paused"}</small><button onclick="stopSpecial()" ${dailySpecial.active ? "" : "disabled"}>Pause promotion</button></div>`
+      : '<div class="counter-special"><img class="live-special-art" src="assets/ui-cup.svg" alt=""><strong>House menu</strong><small>Choose a special before opening.</small></div>';
   } else content = counterOrderMarkup();
   const fault = problems.find(p => p.kind === "machine");
   return nav + (fault ? `<button class="counter-fault" onclick="openFocus('problem',${fault.id})">! Machine needs attention</button>` : "") +
@@ -1818,7 +2099,12 @@ function renderOperations() {
   const counterLabel = service.state === "ready" ? label : `${service.label} · Tray ${carriedTickets().length}/${trayCapacity}`;
   status.dataset.service = service.state;
   status.title = service.detail;
-  if (status.textContent !== counterLabel) status.textContent = counterLabel;
+  status.setAttribute("aria-label", counterLabel);
+  const statusKey = `${stock.cups}:${stock.milk}:${stock.pastries}:${carriedTickets().length}:${service.state}`;
+  if (status.dataset.key !== statusKey) {
+    status.dataset.key = statusKey;
+    status.innerHTML = `<img src="assets/ui-cups.svg" alt=""><span>${stock.cups}<small> cups</small></span><img src="assets/ui-milk.svg" alt=""><span>${stock.milk}<small> milk</small></span><span class="tray-count">☕ ${carriedTickets().length}/${trayCapacity}</span>${service.state !== "ready" ? '<b class="counter-alert">!</b>' : ''}`;
+  }
   const work = document.getElementById("managerWork");
   work.hidden = !managerTask;
   if (managerTask) {
@@ -1858,11 +2144,16 @@ function drawProblems(context) {
     const task = problemTask(problem);
     if (problem.kind === "spill") {
       context.save();
-      context.globalAlpha = 0.65;
+      const progress = task ? Math.max(0, Math.min(1, 1 - task.time / task.total)) : 0;
+      const remaining = Math.sqrt(1 - progress);
+      context.globalAlpha = 0.55 * remaining;
       context.fillStyle = "#805435";
       context.beginPath();
-      context.ellipse(position.x, position.y, 22, 10, -0.2, 0, Math.PI * 2);
+      context.ellipse(position.x, position.y, 22 * remaining, 10 * remaining, -0.2, 0, Math.PI * 2);
       context.fill();
+      for (const [dx,dy,r] of [[-23,2,3],[19,-8,2.5],[10,12,2]]) {
+        context.beginPath();context.ellipse(position.x+dx,position.y+dy,r*remaining,r*.55*remaining,0,0,Math.PI*2);context.fill();
+      }
       context.restore();
     }
     context.save();
@@ -1887,6 +2178,10 @@ function drawProblems(context) {
     context.fillStyle = task ? "#59633d" : "#98573c";
     context.fillText(task ? problemWorkPaused(problem) ? "Ⅱ" : String(Math.max(0, Math.ceil(task.time))) : "!", position.x, position.y + 5);
     context.restore();
+    if (problem.kind === "spill" && task && task.time < task.total) {
+      const pose = actionPose("clean", 1-task.time/task.total);
+      drawCloth(context,position.x+pose.stroke*14,position.y+11,pose.stroke*.08);
+    }
   }
 }
 
@@ -2696,19 +2991,9 @@ function updateCustomers(dt) {
     const traits = customerTypes[c.type];
 
     if (c.state === "walking") {
-      const dx = c.targetX - c.x;
-      const dy = c.targetY - c.y;
-      const distance = Math.hypot(dx, dy);
-
-      if (distance < 4) {
-        c.x = c.targetX;
-        c.y = c.targetY;
+      if (moveGuestTo(c, { x: c.targetX, y: c.targetY }, dt, 110)) {
         c.state = "waiting";
         c.timer = 0;
-      } else {
-        const step = Math.min(distance, 110 * dt);
-        c.x += dx / distance * step;
-        c.y += dy / distance * step;
       }
     }
 
@@ -2752,17 +3037,7 @@ function updateCustomers(dt) {
     }
 
     else if (c.state === "leaving") {
-      const dx = entrance.x - c.x;
-      const dy = entrance.y - c.y;
-      const distance = Math.hypot(dx, dy);
-
-      if (distance < 5) {
-        c.state = "gone";
-      } else {
-        const step = Math.min(distance, 130 * dt);
-        c.x += dx / distance * step;
-        c.y += dy / distance * step;
-      }
+      if (moveGuestTo(c, entrance, dt, 130)) c.state = "gone";
     }
 
     c.happiness = Math.max(0, Math.min(100, c.happiness));
@@ -3300,6 +3575,12 @@ function drawCafe(target = canvas, preview = false) {
     }
     drawSeatingGhosts(context, seatingPreview, index, false);
     drawAsset(artwork.name, table.x - artwork.width / 2, table.y - 12, artwork.width, context);
+    if (!preview) customers.filter(c => c.table === index && c.state === "drinking" &&
+      emergenceClock >= (c.drinkPlacedAt || 0)).forEach(c => {
+        const cup = tableDrinkPosition(c);
+        context.save(); context.translate(cup.x, cup.y); context.scale(0.62, 0.62);
+        drawDrinkIcon(0, 0, c.drink, 1, context); context.restore();
+      });
     drawSeatingGhosts(context, seatingPreview, index, true);
     if (!preview) customers.filter(c => c.table === index && artwork.chairs[c.seatIndex]?.foreground && isSeated(c))
       .forEach(c => drawCustomerBody(c, context));
@@ -3340,11 +3621,10 @@ function drawCafe(target = canvas, preview = false) {
       context.font = "14px sans-serif";
       context.fillText("🤫", table.x + artwork.width / 2 - 12, table.y + 92);
     }
-    if (!preview && dirtyTables.includes(index)) {
+    if (!preview && dirtyTables.includes(index) && !staff.some(worker => worker.job?.kind === "clean" && worker.job.table === index && worker.scene?.arrived)) {
       drawCircle(table.x, table.y, 14, "#fffaf3", context);
       context.textAlign = "center";
-      context.font = "20px Georgia";
-      context.fillText("🧽", table.x, table.y + 6);
+      drawCloth(context, table.x, table.y + 3, 0, 0.8);
     }
   }
 
@@ -3357,12 +3637,8 @@ function drawCafe(target = canvas, preview = false) {
 
   if (!preview) drawProblems(context);
 
-  if (!preview && tickets.some(t => t.state !== "queued")) {
-    const machine = coffeeMachineArea;
-    context.strokeStyle = tickets.some(t => t.state === "ready") ? "#f4d183" : "#fffaf3";
-    context.lineWidth = 2;
-    context.strokeRect(machine.x - 3, machine.y - 3, machine.width + 6, machine.height + 6);
-  }
+  if (!preview) drawBrewStation(context);
+
 }
 
 let artworkLoaded = false;
@@ -3457,26 +3733,63 @@ function drawSeatedCharacter(name, x, seatY, height, context, mirrored, motion =
   context.scale(1, 1 + (motion.breath || 0));
   context.drawImage(asset.image, 0, 0, sw, sh * bodyEnd,
     -width / 2, -torso, width, torso + 0.5);
-  if (motion.sip > 0) drawDrinkIcon(width * 0.42, -torso * (0.45 + motion.sip * 0.3), motion.drink, 0.8, context);
+
   context.restore();
   context.restore();
 }
 
-// The clock follows simulation time, so pause and game speed also affect motion.
-function drawCharacter(name, x, feetY, height, context, { phase = 0, walking = false, mirrored = false, lively = false } = {}) {
+// A two-leg cutout rig keeps the head and apron stable. Distance sets the
+// stride, so pausing, changing pace and arriving never produce in-place skating.
+function walkingPose(distance = 0, phase = 0) {
+  if (reducedSceneMotion) return { stride: 0, liftLeft: 0, liftRight: 0, bob: 0 };
+  const cycle = distance * Math.PI * 2 / 88 + phase;
+  const stride = Math.sin(cycle);
+  return { stride, liftLeft: Math.max(0, stride) * 1.6,
+    liftRight: Math.max(0, -stride) * 1.6, bob: (1 - Math.cos(cycle * 2)) * 0.3 };
+}
+function drawCharacter(name, x, feetY, height, context, { phase = 0, walking = false, distance = 0, mirrored = false, action = null } = {}) {
   const asset = sceneAssets[name];
   if (!asset?.crop || !asset.image.width) return;
-  const time = reducedSceneMotion ? 0 : emergenceClock;
-  const wave = reducedSceneMotion ? 0 : Math.sin(time * (walking ? 12 : lively ? 4 : 2.2) + phase);
   const width = height * asset.crop[2] / asset.crop[3];
-  const bob = walking ? Math.abs(wave) * 2.5 : wave * 0.6;
+  const sw = asset.image.width, sh = asset.image.height;
+  const pose = walking ? walkingPose(distance, phase) : { stride: 0, liftLeft: 0, liftRight: 0, bob: 0 };
+  // Shadows stay on the floor while the feet alternate their contact.
   context.save();
-  context.translate(x, feetY - bob);
+  context.fillStyle = "rgba(56, 42, 27, 0.13)";
+  context.beginPath(); context.ellipse(x, feetY - 1, width * 0.38, 3, 0, 0, Math.PI * 2); context.fill();
+  context.translate(x, feetY - pose.bob);
   if (mirrored) context.scale(-1, 1);
-  context.rotate(wave * (walking ? 0.025 : lively ? 0.018 : 0.006));
-  context.scale(1, 1 + wave * 0.004);
-  context.drawImage(asset.image, 0, 0, asset.image.width, asset.image.height,
-    -width / 2, -height, width, height);
+  if (action?.reach > 0 && !walking) {
+    // A small lean from the waist keeps the feet planted during work.
+    const hip = height * 0.35;
+    context.drawImage(asset.image, 0, sh * 0.65, sw, sh * 0.35,
+      -width / 2, -hip, width, hip);
+    context.save(); context.translate(0, -hip);
+    context.rotate(action.lean * (mirrored ? -1 : 1));
+    context.drawImage(asset.image, 0, 0, sw, sh * 0.65,
+      -width / 2, -height * 0.65, width, height * 0.65 + 0.7);
+    context.restore();
+  } else if (!walking || reducedSceneMotion) {
+    context.drawImage(asset.image, 0, 0, sw, sh, -width / 2, -height, width, height);
+  } else {
+    // Below the apron/trouser seam, each leg pivots independently. Rendering
+    // the torso last covers the attachment; there is no whole-body rocking.
+    const seam = name.startsWith("barista") ? 0.70 : 0.65;
+    const legHeight = height * (1 - seam);
+    for (const side of [-1, 1]) {
+      const pivotX = side * width * 0.14;
+      context.save();
+      context.translate(pivotX, -legHeight);
+      context.rotate(pose.stride * side * 0.105);
+      const lift = side < 0 ? pose.liftLeft : pose.liftRight;
+      context.drawImage(asset.image, side < 0 ? 0 : sw / 2, sh * seam,
+        sw / 2, sh * (1 - seam), (side < 0 ? -width / 2 : 0) - pivotX,
+        -0.7, width / 2, legHeight - lift + 0.7);
+      context.restore();
+    }
+    context.drawImage(asset.image, 0, 0, sw, sh * seam,
+      -width / 2, -height, width, height * seam + 0.8);
+  }
   context.restore();
 }
 
@@ -3505,8 +3818,8 @@ function seatedMotion(c) {
   const sipPhase = (c.timer + phase) % 8;
   const sip = c.state === "drinking" && !c.repeatPending && sipPhase > 5.5 && sipPhase < 7
     ? Math.sin((sipPhase - 5.5) / 1.5 * Math.PI) : 0;
-  return { breath: Math.sin(time * 2.2 + phase) * 0.007,
-    sway: Math.sin(time * (lively ? 3.5 : 1.7) + phase) * (lively ? 0.016 : 0.004) - sip * 0.02,
+  return { breath: Math.sin(time * 1.6 + phase) * 0.0025,
+    sway: Math.sin(time * 1.3 + phase) * (lively ? 0.004 : 0.0015),
     sip, drink: c.drink };
 }
 
@@ -3529,8 +3842,8 @@ function drawCustomerBody(c, context) {
   const targetX = c.state === "leaving" ? entrance.x : c.targetX;
   const phase = Number.isFinite(c.id) ? c.id * 1.7 : characterVariant(c.name) * 1.7;
   drawCharacter(name, c.x, c.y + 24, 122, context, {
-    phase, walking: ["walking", "leaving"].includes(c.state),
-    mirrored: name === "regular" ? targetX >= c.x : targetX < c.x,
+    phase, walking: ["walking", "leaving"].includes(c.state), distance: c.walkDistance || 0,
+    mirrored: name === "regular" ? (c.walkFacing || Math.sign(targetX - c.x)) > 0 : (c.walkFacing || Math.sign(targetX - c.x)) < 0,
     lively: c.type === "social" && !c.quietFor && c.table !== quietTable
   });
 }
@@ -3589,7 +3902,49 @@ function staffWalkPath(from, destination) {
   }
   const end = nearest(destination, queue), path = [];
   for (let id = end; id != null; id = previous.get(id)) path.push(point(id));
-  return path.reverse();
+  const route = path.reverse();
+  const clear = (a, b) => {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const samples = Math.max(1, Math.ceil(length / 3));
+    for (let i = 0; i <= samples; i++) {
+      const x = a.x + (b.x - a.x) * i / samples, y = a.y + (b.y - a.y) * i / samples;
+      if (furniture.some(bounds => x > bounds.left - 4 && x < bounds.right + 4 &&
+        y > bounds.top - 4 && y < bounds.bottom + 4)) return false;
+    }
+    return true;
+  };
+  const smooth = [route[0]];
+  for (let i = 0; i < route.length - 1;) {
+    let next = route.length - 1;
+    while (next > i + 1 && !clear(route[i], route[next])) next--;
+    smooth.push(route[next]); i = next;
+  }
+  return smooth;
+}
+
+// Guests use the same clear aisles as staff, then step into their own chair.
+function moveGuestTo(guest, destination, dt, speed) {
+  if (dt <= 0) return false;
+  const key = `${destination.x}:${destination.y}`;
+  if (guest.walkTarget !== key) {
+    guest.walkTarget = key;
+    guest.walkPath = staffWalkPath({ x: guest.x, y: guest.y + 24 },
+      { x: destination.x, y: destination.y + 24 }).map(p => ({ x: p.x, y: p.y - 24 }));
+    guest.walkPath.push({ ...destination });
+  }
+  let travel = speed * dt;
+  while (travel > 0 && guest.walkPath.length) {
+    const next = guest.walkPath[0], dx = next.x - guest.x, dy = next.y - guest.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 0.01) { guest.walkPath.shift(); continue; }
+    const amount = Math.min(travel, distance);
+    if (Math.abs(dx) > 0.5) guest.walkFacing = Math.sign(dx);
+    guest.x += dx / distance * amount; guest.y += dy / distance * amount;
+    guest.walkDistance = (guest.walkDistance || 0) + amount;
+    travel -= amount;
+    if (amount >= distance) guest.walkPath.shift();
+  }
+  return guest.walkPath.length === 0;
 }
 
 function moveTeamMember(member, index, dt) {
@@ -3601,7 +3956,7 @@ function moveTeamMember(member, index, dt) {
     scene.path = staffWalkPath(scene, destination);
     scene.arrived = false;
   }
-  let travel = Math.max(0, dt) * 190 * (member.speed || 1);
+  let travel = Math.max(0, dt) * 125 * (member.speed || 1);
   scene.moving = false;
   while (travel > 0 && scene.path.length) {
     const next = scene.path[0], dx = next.x - scene.x, dy = next.y - scene.y;
@@ -3610,6 +3965,7 @@ function moveTeamMember(member, index, dt) {
     const amount = Math.min(travel, distance);
     if (Math.abs(dx) > 0.1) scene.facing = Math.sign(dx);
     scene.x += dx / distance * amount; scene.y += dy / distance * amount;
+    scene.walkDistance = (scene.walkDistance || 0) + amount;
     scene.moving = true; travel -= amount;
     if (amount >= distance) scene.path.shift();
   }
@@ -3629,7 +3985,7 @@ function chooseStaffJob(member) {
   const jobs = {
     order: () => {
       const guest = customers.find(c => needsDrink(c) && !orderTaken(c.id) && !tickets.some(t => t.id === c.id));
-      return guest && { kind: "order", customerId: guest.id, table: guest.table, stage: "table", time: 0.35 };
+      return guest && { kind: "order", customerId: guest.id, table: guest.table, stage: "table", time: 0.9, total: 0.9 };
     },
     deliver: () => {
       const first = nextServiceTicket("ready", ticket => !drinkTaken(ticket));
@@ -3637,7 +3993,7 @@ function chooseStaffJob(member) {
       const guest = findCustomer(first.id);
       const batch = [first, ...tickets.filter(t => t !== first && t.state === "ready" && !drinkTaken(t) &&
         findCustomer(t.id)?.table === guest.table && needsDrink(findCustomer(t.id)))].slice(0, trayCapacity);
-      return { kind: "deliver", table: guest.table, tickets: batch, stage: "pickup", time: 0.35 };
+      return { kind: "deliver", table: guest.table, tickets: batch, stage: "pickup", time: 0.6, total: 0.6 };
     },
     clean: () => {
       const booked = reservations.filter(r => ["booked", "blocked"].includes(r.state)).map(r => r.table);
@@ -3645,7 +4001,7 @@ function chooseStaffJob(member) {
         !problems.some(p => p.kind === "spill" && p.table === table) &&
         !others.some(worker => worker.job?.kind === "clean" && worker.job.table === table));
       const table = tables.find(t => booked.includes(t)) ?? tables[0];
-      return table != null && { kind: "clean", table, stage: "table", time: 0.7 };
+      return table != null && { kind: "clean", table, stage: "table", time: 1.8, total: 1.8 };
     }
   };
   for (const kind of member.role === "floor" ? ["deliver", "clean", "order"] : ["order", "deliver", "clean"]) {
@@ -3683,7 +4039,7 @@ function updateStaffJob(member, dt) {
   if (job.time > 0) return;
   if (job.stage === "pickup") {
     job.tickets.forEach(ticket => { ticket.state = "staff-carried"; });
-    job.stage = "table"; job.time = 0.4; member.task = "☕ Delivering";
+    job.stage = "table"; job.time = 0.75; job.total = 0.75; member.task = "☕ Delivering";
     return;
   }
   let completed = false;
@@ -3697,6 +4053,7 @@ function updateStaffJob(member, dt) {
   }
   if (job.kind === "clean" && !problems.some(p => p.kind === "spill" && p.table === job.table)) {
     dirtyTables = dirtyTables.filter(t => t !== job.table);
+    queueActionEffect("complete", { at: { x: tablePositions[job.table].x, y: tablePositions[job.table].y + 10 } }, 0.65);
     addEvent(`${member.name} cleaned a table.`); completed = true;
   }
   if (completed) member.energy = Math.max(0, member.energy - (job.kind === "deliver" ? 4 + (job.tickets.length - 1) * 2 : 4));
@@ -3712,32 +4069,15 @@ function teamMemberPosition(member, index, preview = false) {
 
 function drawTeamMember(member, index, context, preview = false) {
   const isManager = index < 0;
-  const { x, y, task, moving, facing } = teamMemberPosition(member, index, preview);
+  const { x, y, task, moving, facing, walkDistance } = teamMemberPosition(member, index, preview);
   const sprite = isManager ? "manager" : staffSprite(member);
   const facesLeft = sprite === "manager" || sprite === "barista";
+  const activity = !preview && workerActivity(member, index);
+  const pose = activity && !moving ? actionPose(activity.kind, activity.progress) : null;
   drawCharacter(sprite, x, y, 114, context,
-    { phase: index + 3, walking: !!moving, mirrored: facing ? (facesLeft ? facing > 0 : facing < 0) : false,
-      lively: !preview && !!task && !moving });
-  if (!preview && (task || member.rest > 0)) {
-    context.textAlign = "center"; context.font = "13px sans-serif";
-    drawCircle(x, y - 127, 12, "#fffaf3", context);
-    context.fillStyle = "#49372e";
-    const icon = member.rest > 0 ? "☕" : moving ? "→" : task?.kind === "clean" ? "🧽" : task?.kind === "order" ? "✎" : "⋯";
-    context.fillText(icon, x, y - 123);
-  }
-  if (!preview && member.job?.kind === "deliver" && member.job.stage === "table") {
-    drawDrinkIcon(x + 19, y - 49, member.job.tickets[0]?.drink || "latte", 1, context);
-  }
-  const problem = problems.find(p => p.id === task?.problemId);
-  if (!preview && task && !moving) {
-    const cleaning = task.kind === "clean" || problem?.kind === "spill";
-    const prop = cleaning ? "🧽" : task.kind === "order" ? "📝" : problem ? "🔧" : null;
-    if (prop) {
-      const gesture = reducedSceneMotion ? 0 : Math.sin(emergenceClock * 10 + index) * 4;
-      context.font = "15px sans-serif"; context.textAlign = "center";
-      context.fillText(prop, x + 22 + (cleaning ? gesture : 0), y - 45 + (cleaning ? 0 : gesture / 2));
-    }
-  }
+    { phase: index + 3, walking: !!moving, distance: walkDistance || 0, mirrored: facing ? (facesLeft ? facing > 0 : facing < 0) : false,
+      action: pose });
+  if (!preview) drawWorkerActivity(member, index, { x, y, moving }, activity, context);
   // A name badge keeps all three employees identifiable at scene scale.
   if (!isManager) {
     context.font = "9px sans-serif"; context.textAlign = "center";
@@ -3746,18 +4086,169 @@ function drawTeamMember(member, index, context, preview = false) {
   }
 }
 
+// Action poses have a quiet approach, contact and release instead of a perpetual shake.
+const smoothAction = value => { const t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t); };
+function actionPose(kind, progress) {
+  const p = Math.max(0, Math.min(1, Number(progress) || 0));
+  const reach = reducedSceneMotion ? 0 : smoothAction(p / 0.2) * smoothAction((1 - p) / 0.2);
+  const stroke = reducedSceneMotion ? 0 : Math.sin(p * Math.PI * (kind === "clean" ? 6 : 2)) * reach;
+  return { reach, lean: reach ? -0.045 * reach : 0, stroke, progress: p };
+}
+function workerActivity(member, index) {
+  if (member.rest > 0) return { kind: "rest", progress: 1 - member.rest / staffBreakSeconds };
+  const task = index < 0 ? managerTask : member.assignment || member.job;
+  if (!task) return null;
+  const problem = problems.find(p => p.id === task.problemId);
+  const kind = problem ? problem.kind === "spill" ? "clean" : "repair"
+    : task.kind === "restock" ? "stock" : task.kind;
+  const total = Math.max(0.01, task.total || task.time || 1);
+  const arrived = !!(index < 0 ? managerActor : member).scene?.arrived;
+  return { kind, progress: arrived ? Math.max(0, Math.min(1, 1 - task.time / total)) : 0,
+    arrived, task, problem };
+}
+function tableDrinkPosition(customer) {
+  const table = tablePositions[customer.table], art = tableArtwork(customer.table);
+  const x = table.x + Math.max(-art.width * 0.32, Math.min(art.width * 0.32, (customer.targetX - table.x) * 0.65));
+  return { x, y: table.y + (art.name === "smallTable" ? 9 : customer.seatIndex >= 2 ? 23 : 0) };
+}
+function queueActionEffect(kind, data, duration) {
+  actionEffects.push({ kind, ...data, started: emergenceClock, duration });
+  actionEffects = actionEffects.slice(-32);
+}
+function drawCloth(context, x, y, angle = 0, scale = 1) {
+  context.save(); context.translate(x, y); context.rotate(angle); context.scale(scale, scale);
+  context.lineWidth = 1.1; context.strokeStyle = "#665d44"; context.fillStyle = "#ccd1ab";
+  context.beginPath(); context.moveTo(-10,-5); context.quadraticCurveTo(0,-8,10,-4);
+  context.lineTo(8,5); context.quadraticCurveTo(0,7,-11,3); context.closePath(); context.fill(); context.stroke();
+  context.strokeStyle = "#929c72"; context.beginPath(); context.moveTo(-7,-1); context.lineTo(6,0); context.moveTo(-4,3); context.lineTo(5,4); context.stroke(); context.restore();
+}
+function drawSteam(context, x, y, phase = 0, amount = 1) {
+  context.save(); context.lineWidth = 1.1; context.lineCap = "round";
+  const inheritedAlpha = context.globalAlpha;
+  for (let i=0; i<2; i++) {
+    const t = reducedSceneMotion ? 0.45 : (emergenceClock * 0.55 + phase + i * 0.5) % 1;
+    context.globalAlpha = inheritedAlpha * 0.65 * amount * Math.sin(Math.PI * t);
+    context.strokeStyle = "#fff7e5"; context.beginPath();
+    const base = x + (i - 0.5) * 5;
+    context.moveTo(base,y-2-t*8); context.bezierCurveTo(base-3,y-7-t*8,base+4,y-8-t*8,base,y-14-t*8); context.stroke();
+  }
+  context.restore();
+}
+function drawTray(context, x, y, drinksOnTray) {
+  context.save(); context.translate(x,y);
+  context.fillStyle = "#99784e"; context.strokeStyle = "#57422e"; context.lineWidth = 1.2;
+  context.beginPath(); context.ellipse(0,3,19,4,0,0,Math.PI*2); context.fill(); context.stroke();
+  drinksOnTray.slice(0,3).forEach((drink,i,list) => {
+    context.save(); context.translate((i-(list.length-1)/2)*11,-2); context.scale(.55,.55);
+    drawDrinkIcon(0,0,drink,1,context); context.restore();
+  });
+  context.restore();
+}
+function drawWorkerActivity(member, index, position, activity, context) {
+  const {x,y,moving} = position;
+  // Drinks stay level while walking and stay attached to their actual carrier.
+  const carried = index < 0 ? carriedTickets() : member.job?.stage === "table" ? member.job.tickets || [] : [];
+  if (carried.length) drawTray(context,x+17,y-43,carried.map(t=>t.drink));
+  if (!activity || moving || activity.arrived === false) return;
+  const pose = actionPose(activity.kind, activity.progress);
+  context.save(); context.lineCap = "round"; context.lineJoin = "round";
+  if (activity.kind === "rest") {
+    context.translate(x+12,y-46); context.scale(.75,.75); drawDrinkIcon(0,0,"tea",1,context);
+    drawSteam(context,0,-5,index); context.restore(); return;
+  }
+  if (activity.kind === "clean" && !activity.problem) {
+    const table = tablePositions[activity.task.table], width = tableArtwork(activity.task.table).width;
+    const wipeX = table.x + width * .3 + pose.stroke * 8;
+    context.globalAlpha = .7 + pose.reach * .3;
+    drawCloth(context,wipeX,table.y+12,pose.stroke*.07);
+    context.strokeStyle = "#e8dbbf"; context.lineWidth = 1.2;
+    context.beginPath(); context.moveTo(wipeX-15,table.y+10); context.lineTo(wipeX-5,table.y+10); context.stroke();
+  } else if (activity.kind === "order") {
+    // An order pad and a short pencil stroke, held close to the barista's hands.
+    context.translate(x-16,y-45); context.rotate(-.14);
+    context.fillStyle="#fff1d1";context.strokeStyle="#66513a";context.lineWidth=1;
+    context.beginPath();context.roundRect(-8,-10,15,21,2);context.fill();context.stroke();
+    context.strokeStyle="#b3a589";context.beginPath();
+    for(let row=0;row<3;row++){context.moveTo(-5,-5+row*5);context.lineTo(3,-5+row*5);}context.stroke();
+    const mark = reducedSceneMotion ? 2 : smoothAction(activity.progress)*7;
+    context.strokeStyle="#66513a";context.lineWidth=2;context.beginPath();context.moveTo(-3+mark,-7);context.lineTo(4+mark,-15);context.stroke();
+  } else if (activity.kind === "repair") {
+    context.translate(x-15,y-43);context.rotate(-.45+pose.stroke*.16);
+    context.strokeStyle="#625a48";context.lineWidth=3;
+    context.beginPath();context.moveTo(0,7);context.lineTo(0,-5);context.stroke();
+    context.lineWidth=2;context.beginPath();context.moveTo(-5,-10);context.lineTo(-4,-5);context.lineTo(0,-2);context.lineTo(4,-5);context.lineTo(5,-10);context.stroke();
+    context.fillStyle="#cbc6ad";context.beginPath();context.arc(0,8,2,0,Math.PI*2);context.fill();
+  } else if (activity.kind === "stock") {
+    context.translate(x-14,y-32);context.fillStyle="#c4a272";context.strokeStyle="#6e5437";context.lineWidth=1.2;
+    context.beginPath();context.roundRect(-12,-12,24,20,2);context.fill();context.stroke();
+    context.fillStyle="#e8d5aa";context.fillRect(-3,-12,6,20);
+    context.strokeStyle="#6e5437";context.beginPath();context.moveTo(-12,-6);context.lineTo(12,-6);context.stroke();
+  }
+  context.restore();
+}
+function drawBrewStation(context) {
+  if (problems.some(p=>p.kind === "machine")) return;
+  const machine = coffeeMachineArea;
+  const cups = tickets.filter(t=>["brewing","ready"].includes(t.state)).slice(0,3);
+  cups.forEach((ticket,i)=>{
+    const x=machine.x+23+i*25, y=machine.y+machine.height-3;
+    const filling=ticket.state === "brewing";
+    const fill=filling?Math.max(0,Math.min(1,1-ticket.timer/drinks[ticket.drink].brew)):1;
+    context.save();context.translate(x,y);context.scale(.62,.62);
+    drawDrinkIcon(0,0,ticket.drink,fill,context);context.restore();
+    if(filling){
+      context.strokeStyle=ticket.drink === "tea"?"#9b9d6d":"#785135";context.lineWidth=1.8;
+      context.beginPath();context.moveTo(x,y-16);context.lineTo(x,y-4);context.stroke();
+      drawSteam(context,x,y-10,i*.3,.7);
+    } else {
+      drawSteam(context,x,y-7,i*.3);
+      context.fillStyle="#6d7a4b";context.beginPath();context.arc(x+7,y+5,2.2,0,Math.PI*2);context.fill();
+    }
+  });
+}
+function drawActionEffects(context) {
+  for(const effect of actionEffects){
+    const progress=Math.max(0,Math.min(1,(emergenceClock-effect.started)/effect.duration));
+    if(progress>=1) continue;
+    context.save();
+    if(effect.kind === "serve"){
+      if(reducedSceneMotion){context.restore();continue;}
+      const guest = findCustomer(effect.customerId);
+      if (!guest || !stillInside(guest)) { context.restore(); continue; }
+      const destination = tableDrinkPosition(guest);
+      const t=smoothAction(progress);
+      const x=effect.from.x+(destination.x-effect.from.x)*t;
+      const y=effect.from.y+(destination.y-effect.from.y)*t-Math.sin(Math.PI*t)*5;
+      context.translate(x,y);context.scale(.62,.62);drawDrinkIcon(0,0,effect.drink,1,context);
+    } else if(effect.kind === "complete"){
+      const fade=reducedSceneMotion?1:Math.sin(Math.PI*progress);
+      context.globalAlpha=fade*.85;context.strokeStyle="#f8efd7";context.lineWidth=1.5;
+      const spread=reducedSceneMotion?6:4+smoothAction(progress)*6;
+      for(const angle of [-.8,.3,1.5]){
+        const x=effect.at.x+Math.cos(angle)*spread,y=effect.at.y+Math.sin(angle)*spread;
+        context.beginPath();context.moveTo(x-2,y);context.lineTo(x+2,y);context.moveTo(x,y-2);context.lineTo(x,y+2);context.stroke();
+      }
+    }
+    context.restore();
+  }
+}
+
 function drawDrinkIcon(x, y, drink, fill = 1, context = ctx) {
-  context.fillStyle = "#fffaf3";
-  context.fillRect(x - 7, y - 8, 14, 15);
-  context.fillStyle = drink === "tea" ? "#7c8758" : drink === "latte" ? "#c08e60" : "#704b34";
-  const height = Math.max(0, Math.min(1, fill)) * 11;
-  context.fillRect(x - 5, y + 5 - height, 10, height);
-  context.strokeStyle = "#49372e";
-  context.lineWidth = 1.5;
-  context.strokeRect(x - 7, y - 8, 14, 15);
-  context.beginPath();
-  context.arc(x + 8, y - 1, 4, -Math.PI / 2, Math.PI / 2);
-  context.stroke();
+  const amount = Math.max(0, Math.min(1, Number(fill) || 0));
+  context.save(); context.translate(x,y); context.lineWidth=1.1;
+  context.strokeStyle="#65523c";context.fillStyle="#e5d4b2";
+  context.beginPath();context.ellipse(0,6,10,2.5,0,0,Math.PI*2);context.fill();
+  context.fillStyle="#fff4d9";
+  context.beginPath();context.moveTo(-7,-7);context.lineTo(7,-7);
+  context.quadraticCurveTo(7,5,0,5);context.quadraticCurveTo(-7,5,-7,-7);context.closePath();context.fill();context.stroke();
+  context.beginPath();context.moveTo(7,-5);context.bezierCurveTo(15,-7,15,2,7,1);context.stroke();
+  context.save();
+  context.beginPath();context.moveTo(-6,-6);context.lineTo(6,-6);context.quadraticCurveTo(6,4,0,4);context.quadraticCurveTo(-6,4,-6,-6);context.closePath();context.clip();
+  context.fillStyle=drink === "tea"?"#8a9361":drink === "latte"?"#b58958":"#73513a";
+  context.fillRect(-6,4-10*amount,12,10*amount);
+  context.restore();
+  context.strokeStyle="#d8c8a7";context.beginPath();context.ellipse(0,-7,7,1.7,0,0,Math.PI*2);context.stroke();
+  context.restore();
 }
 
 function drawNeighbourReaction(customer, context = ctx) {
@@ -3820,14 +4311,14 @@ function drawCustomers() {
       ctx.beginPath(); ctx.arc(c.x, c.y, 22, -Math.PI / 2, -Math.PI / 2 + remaining * 2 * Math.PI); ctx.stroke();
     }
     const bubbleX = c.x, bubbleY = c.y - 54;
-    const showBubble = c.waterFeedback > 0 || lowMood || waiting && (selected || lowPatience || ready);
+    const showBubble = c.waterFeedback > 0 || lowMood || waiting && (selected || lowPatience);
     const brewing = waiting && ticket?.state === "brewing";
     if (showBubble) drawCircle(bubbleX, bubbleY, 17, "#fffaf3");
     ctx.textAlign = "center";
     ctx.fillStyle = "#49372e";
     ctx.font = "17px sans-serif";
     if (c.waterFeedback > 0) ctx.fillText("💧", bubbleX, bubbleY + 6);
-    else if (waiting && (showBubble || brewing)) {
+    else if (waiting && showBubble) {
       // Brewing remains visible as a small filling cup, without a speech bubble.
       const fill = !ticket ? 0 : brewing ? 1 - ticket.timer / drinks[ticket.drink].brew : ready ? 1 : 0;
       drawDrinkIcon(bubbleX - 3, bubbleY, c.drink, fill);
@@ -3855,23 +4346,15 @@ function drawCustomers() {
       ctx.fillStyle = "#3d3025"; ctx.fillText(label, c.x, c.y + 41);
     }
   });
-  const machine = coffeeMachineArea;
-  ctx.textAlign = "center";
-  ctx.font = "13px sans-serif";
-  const ready = tickets.filter(t => t.state === "ready").length;
-  const brewing = tickets.filter(t => t.state === "brewing").length;
-  if (brewing || ready || focus.kind === "machine") {
-    ctx.fillStyle = "#fffaf3"; ctx.fillRect(machine.x - 10, machine.y + machine.height + 7, machine.width + 20, 24);
-    ctx.fillStyle = "#3d3025"; ctx.fillText(`♨ ${brewing}    ✓ ${ready}`, machine.x + machine.width / 2, machine.y + machine.height + 24);
-  }
+  drawActionEffects(ctx);
   floatingNotes.forEach(n => {
-    ctx.globalAlpha = Math.min(1, n.life);
+    ctx.globalAlpha = reducedSceneMotion ? Math.min(1, n.life / 0.25) : Math.min(1, (2 - n.life) / 0.15, n.life / 0.35);
     ctx.fillStyle = "#fffaf3";
     ctx.font = "13px sans-serif";
     const width = ctx.measureText(n.text).width + 12;
-    ctx.fillRect(n.x - width / 2, n.y - (2 - n.life) * 16 - 18, width, 22);
+    ctx.fillRect(n.x - width / 2, n.y - (reducedSceneMotion ? 0 : Math.min(8, (2 - n.life) * 7)) - 18, width, 22);
     ctx.fillStyle = "#3d3025";
-    ctx.fillText(n.text, n.x, n.y - (2 - n.life) * 16 - 2);
+    ctx.fillText(n.text, n.x, n.y - (reducedSceneMotion ? 0 : Math.min(8, (2 - n.life) * 7)) - 2);
   });
   ctx.globalAlpha = 1;
   ctx.textAlign = "left";
@@ -3932,7 +4415,10 @@ function gameLoop(now) {
     updateCustomers(dt);
     floatingNotes.forEach(n => { n.life -= dt; });
     floatingNotes = floatingNotes.filter(n => n.life > 0);
+    actionEffects = actionEffects.filter(effect => emergenceClock - effect.started < effect.duration);
   }
+  checkpointElapsed += dt;
+  if (timeLeft > 0 && checkpointElapsed >= 0.75) saveGame();
   drawCafe();
   drawCustomers();
 
@@ -3976,7 +4462,7 @@ function updateLiveStats() {
   const metGoals = liveGoals.filter(goal => goal.value >= goal.target).length;
   document.getElementById("happy").textContent = mission.targetType ? missionStats[mission.targetType].happy : outcomes.happy;
   const missionButton = document.getElementById("missionProgressButton");
-  missionButton.textContent = `${(dailyFocuses[mission.focus] || dailyFocuses.balanced).icon} Mission ${metGoals}/3`;
+  missionButton.textContent = `${(dailyFocuses[mission.focus] || dailyFocuses.balanced).icon} ${metGoals}/3`;
   missionButton.setAttribute("aria-label", `${mission.title}: ${metGoals} of 3 goals met. Open mission goals.`);
   document.getElementById("turnedAway").textContent = outcomes.turnedAway;
   document.getElementById("noise").textContent = noise;
@@ -4009,6 +4495,7 @@ function renderResultGoals(mission, satisfaction) {
 function endDay() {
   if (!running) return;
   running = false;
+  delete cafe.activeShift;
   cancelGuestDrag();
   if (animationFrameId !== null) {
     cancelAnimationFrame(animationFrameId);
@@ -4030,6 +4517,21 @@ function endDay() {
 
   // Revenue and live expenses carry to the next day
   cafe.budget += sales;
+  const wages = shiftPayroll.reduce((sum, item) => sum + item.wage, 0);
+  const raises = [];
+  for (const paid of shiftPayroll) {
+    const member = cafe.staff.find(member => member.name === paid.name);
+    if (!member) continue;
+    const before = staffWage(member);
+    // Early closing still pays the booked wage, but does not earn full-shift experience.
+    if (timeLeft <= 0) member.shifts = completedShifts(member) + 1;
+    if (staffWage(member) > before) raises.push(`${member.name}: $${staffWage(member)} / shift from tomorrow`);
+  }
+  document.getElementById("payrollReceipt").innerHTML =
+    `<div><span>Service earnings <small>after live expenses</small></span><strong>$${sales}</strong></div>` +
+    `<div><span>Team wages <small>paid on opening</small></span><strong>−$${wages}</strong></div>` +
+    `<div class="shift-profit"><span>Shift profit</span><strong>${sales - wages < 0 ? "−" : "+"}$${Math.abs(sales - wages)}</strong></div>` +
+    (raises.length ? `<p class="raise-notice">↑ ${raises.map(esc).join("<br>")}</p>` : "");
 
   if (won && cafe.unlocked < missions.length - 1) {
     cafe.unlocked++;
@@ -4288,6 +4790,7 @@ function seatWaiting(id, table) {
 }
 
 function renderWaiting() {
+  updateAttentionBadge();
   const list = document.getElementById("waitingList");
   const key = waitingParties.map(p => p.id).join(",");
   if (list.dataset.key !== key) {
@@ -4323,7 +4826,7 @@ function managerFeedback(message) {
 function togglePause() {
   if (!running) return;
   paused = !paused;
-  document.getElementById("pauseButton").textContent = paused ? "▶ Resume" : "⏸ Pause";
+  renderPauseButton();
   managerFeedback(paused ? "Paused. You can seat, move, and plan while time is stopped." : "The café is running again.");
 }
 
@@ -4498,6 +5001,12 @@ function drinkStatus(customer) {
 
 function openFocus(kind, id = null) {
   if (!running) return;
+  closeSceneDrawer();
+  if (kind === "waiting") {
+    document.getElementById("attentionDrawer").hidden = false;
+    document.getElementById("sceneStage").dataset.drawer = "attention";
+    document.getElementById("attentionToggle").setAttribute("aria-expanded", "true");
+  }
   const changed = focus.kind !== kind || focus.id !== id;
   focus = { kind, id };
   if (changed) {
@@ -4700,6 +5209,18 @@ function updateConcerns() {
   if (overview.dataset.key !== room) { overview.dataset.key = room; overview.innerHTML = room; }
 }
 
+// Save completed input transactions and browser lifecycle transitions. The
+// microtask runs after inline button handlers, so their final state is captured.
+for (const type of ["click", "change", "input", "pointerup", "keyup"]) {
+  document.addEventListener(type, () => {
+    Promise.resolve().then(() => { if (running && shiftStateReady) saveGame(); });
+  });
+}
+window.addEventListener("pagehide", () => { if (running) saveGame(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && running) saveGame();
+});
+shiftStateReady = true;
 // A saved exhausted run must choose its keepsake before opening again.
 showScreen(cafe.lives === 0 ? "gameOver" : "scenario");
 

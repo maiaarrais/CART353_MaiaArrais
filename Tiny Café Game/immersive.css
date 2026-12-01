@@ -1,0 +1,116 @@
+/* Play is one framed room. Only the café name and run hearts sit outside it. */
+#play { width: calc(100% - 24px); max-width: none; min-height: 100dvh; padding: 0 0 10px; }
+#play .game-header { padding: 12px 8px 9px; margin: 0; min-height: 57px; }
+#play .game-heading { flex: initial; }
+#play .game-heading .wordmark { font-size: 25px; }
+#play .room-workspace, #play .room-workspace.is-planning { display: block; }
+#play .cafe-area { width: 100%; }
+#play .scene-stage { width: 100%; max-width: min(100%, calc((100dvh - 76px) * 1000 / 542)); margin: 0 auto; border: 2px solid #47392d; border-radius: 17px; overflow: hidden; box-shadow: 0 4px 0 #846648; background: #d3b48a; }
+#play #cafeCanvas { width: 100%; height: auto; border: 0; border-radius: 0; box-shadow: none; }
+#play .scene-top { position: absolute; z-index: 3; left: 18px; right: 18px; top: 14px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; pointer-events: none; }
+#play .scene-day { background: #fff7e5ef; border: 1px solid #a58d65; border-radius: 9px; box-shadow: 0 2px 4px #38291d1c; padding: 8px 12px; }
+#play #phaseLine { margin: 0; font-size: 11px; color: #54432d; }
+#play .game-stats { display: flex; gap: 0; padding: 7px 4px; border: 1px solid #a58d65; border-radius: 10px; background: #fff7e5ef; box-shadow: 0 2px 4px #38291d1c; }
+#play .game-stats > div { padding: 0 14px; min-width: 88px; border-left: 1px solid #cbbb9d; }
+#play .game-stats > div:first-child { border: 0; }
+#play .game-stats > div > span { font: 9px/1.4 system-ui, sans-serif; letter-spacing: .06em; }
+#play .game-stats strong { font: 23px/1.15 Georgia, serif; color: #4f5638; }
+#play .game-stats strong small { font: 10px system-ui, sans-serif; }
+/* Small enamel tabs replace the oversized imitation wood buttons. */
+#play button { border: 1px solid #a89473; border-radius: 8px; background: #fff6e2; box-shadow: 0 1px 2px #49342322; font-size: 11px; font-weight: 550; color: #4a3d2b; padding: 7px 10px; }
+#play button:hover:not(:disabled) { background: #e9ecd8; border-color: #717951; transform: none; }
+#play button:active:not(:disabled) { transform: translateY(1px); }
+#play .manager-toolbar { position: absolute; z-index: 6; left: 16px; right: 16px; bottom: 13px; display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 7px; width: fit-content; max-width: calc(100% - 32px); margin: auto; padding: 6px 8px; border: 1px solid #987f58; border-radius: 13px; background: #f8efdbeF; box-shadow: 0 3px 9px #3d302536; }
+#play .manager-toolbar button { flex-shrink: 0; min-width: 34px; min-height: 33px; height: 33px; width: auto; margin: 0; padding: 5px 9px; border: 1px solid #b9a789; background: #fff8e8; box-shadow: none; border-radius: 7px; font-size: 11px; }
+#play .manager-toolbar .wood-control > span { font: 19px/1 Georgia, serif; }
+#play .manager-toolbar .wood-control { color: #59633d; }
+#play .manager-toolbar .mission-control { min-width: 65px; background: #68734c; color: #fff7de; border-color: #4f5b35; font-size: 11px; }
+#play .manager-toolbar label { gap: 5px; font-size: 10px; }
+#play .manager-toolbar select { padding: 6px 3px; border: 0; background: transparent; font-size: 10px; }
+#play #roomStatus { margin-left: 0; color: #59633d; font-size: 10px; }
+#play .counter-control { gap: 2px; }
+#play .counter-control img { width: 25px; height: 25px; }
+#play .counter-control span { font-size: 11px; }
+#play .counter-control small { display: none; }
+#play .counter-control .tray-count { margin-left: 4px; padding-left: 5px; font-size: 10px; }
+#play .counter-alert { padding: 0 4px; font-size: 10px; }
+#play .hud-tool b { display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 3px; background: #68734c; color: #fff8e8; border-radius: 50%; font-size: 9px; }
+#play #attentionToggle[data-urgent="true"] { border-color: #a15d3b; background: #f6dfbf; }
+#play .manager-toolbar button[aria-expanded="true"] { border-color: #59633d; background: #e5e9cf; }
+/* Every secondary surface opens inside the room and scrolls on its own. */
+#play .scene-drawer { position: absolute; z-index: 5; top: 80px; bottom: 72px; right: 18px; width: 280px; max-width: calc(100% - 36px); max-height: none; overflow-y: auto; margin: 0; padding: 14px; background: #fff5dfF5; border: 1px solid #a38b63; border-radius: 12px; box-shadow: 0 7px 23px #38291d38; scrollbar-width: thin; }
+#play .drawer-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+#play .drawer-heading h2 { font: 22px Georgia, serif; margin: 0; }
+#play .drawer-heading button { padding: 2px 8px; font-size: 19px; background: transparent; border: 0; box-shadow: none; }
+#play .attention-panel h3 { margin-top: 9px; }
+#play .attention-item { text-align: left; width: 100%; margin-top: 5px; }
+#play .team-drawer { right: auto; left: 18px; top: auto; bottom: 72px; max-height: calc(100% - 160px); }
+#play .staff-row { display: grid; gap: 9px; }
+#play .staff { width: 100%; max-width: none; border: 0; background: #eee5d0; padding: 10px; }
+#play .shift-paid { display: block; margin-bottom: 8px; font-size: 10px; }
+#play .staff-actions { gap: 7px; }
+#play .journal-drawer { left: 18px; right: auto; width: 360px; }
+#play .game-drawers { display: block; margin: 0; }
+#play .game-drawers > details { margin: 7px 0; border-bottom: 1px solid #d6c7aa; padding: 7px 0; }
+#play .game-drawers summary { cursor: pointer; }
+#play .game-drawers p { font-size: 11px; }
+#play .game-footer { border: 0; margin: 14px 0 0; padding: 0; }
+#play .scene-action-panel { top: 80px; bottom: 72px; right: 18px; width: 320px; max-height: none; overflow-y: auto; background: #fff5dff5; border: 1px solid #a38b63; border-radius: 12px; box-shadow: 0 7px 23px #38291d38; }
+#play .scene-action-panel[data-focus="customer"] { bottom: auto; max-height: calc(100% - 152px); }
+#play .scene-action-panel p, #play .scene-action-panel small { font-size: 11px; }
+#play .scene-action-panel .scene-panel-close { font-size: 20px; }
+#play .action-feedback { position: absolute; z-index: 3; bottom: 67px; left: 50%; width: max-content; max-width: min(70%, 560px); margin: 0; transform: translateX(-50%); border-radius: 7px; background: #fff7e8df; padding: 5px 10px; min-height: 0; font-size: 10px; line-height: 1.4; text-align: center; pointer-events: none; }
+#play .manager-work { position: absolute; z-index: 4; top: 65px; left: 18px; width: 240px; max-width: 45%; padding: 8px 10px; border: 1px solid #c1ac87; border-radius: 8px; background: #fff6e5eF; font-size: 10px; }
+#play .drag-hint { position: absolute; z-index: 8; top: 45%; left: 20%; right: 20%; padding: 10px; border-radius: 9px; background: #fff6e4f5; font-size: 11px; }
+#play .carrying-banner { top: 70px; bottom: auto; left: 18px; right: auto; width: 260px; max-width: 45%; }
+.new-game-button { display: flex; justify-content: space-between; width: 100%; margin-top: 16px; padding: 11px 16px; border: 1px solid #ae9b79; border-radius: 11px; background: #fff5df; color: #6a563b; box-shadow: none; }
+#newGameDialog { max-width: min(430px, calc(100% - 36px)); padding: 25px; border: 2px solid #a38b63; border-radius: 20px; background: #fff5df; color: var(--ink); box-shadow: 0 15px 70px #291f1550; }
+#newGameDialog::backdrop { background: #33281988; backdrop-filter: blur(3px); }
+#newGameDialog h2 { font-size: 30px; }
+#newGameDialog p { font-size: 13px; }
+.reset-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.reset-actions .primary { font-size: 13px; min-height: 42px; padding: 9px 14px; box-shadow: none; }
+@media (max-width: 950px) {
+  #play .manager-toolbar { gap: 4px; padding: 5px; }
+  #play .manager-toolbar button { padding: 5px 7px; font-size: 10px; }
+  #play .counter-control img { width: 19px; }
+  #play .scene-top { top: 10px; left: 12px; right: 12px; }
+  #play .scene-day { padding: 7px 9px; }
+  #play .game-stats > div { min-width: 65px; padding: 0 9px; }
+}
+@media (max-width: 650px) {
+  #play { width: calc(100% - 12px); }
+  #play .scene-stage { max-width: none; border-radius: 12px; }
+  #play .scene-top { top: 7px; left: 7px; right: 7px; gap: 5px; }
+  #play .scene-day { display: none; }
+  #play .game-stats { padding: 3px; margin-left: auto; border-radius: 7px; }
+  #play .game-stats > div { min-width: 53px; padding: 0 7px; }
+  #play .game-stats > div > span { font-size: 6px; }
+  #play .game-stats strong { font-size: 16px; }
+  #play .game-stats strong small { font-size: 8px; }
+  #play .manager-toolbar { left: 5px; right: 5px; bottom: 5px; max-width: calc(100% - 10px); justify-content: flex-start; overflow-x: auto; scrollbar-width: none; border-radius: 9px; gap: 4px; }
+  #play .manager-toolbar label { font-size: 0; }
+  #play .manager-toolbar button { min-width: 29px; min-height: 28px; height: 28px; padding: 3px 5px; font-size: 9px; }
+  #play .manager-toolbar .wood-control > span { font-size: 17px; }
+  #play .manager-toolbar select { font-size: 9px; padding: 3px 0; }
+  #play .manager-toolbar .mission-control { min-width: 48px; }
+  #play .counter-control img { width: 16px; height: 17px; }
+  #play .counter-control span { font-size: 9px; }
+  #play .counter-control .tray-count { display: none; }
+  #play .scene-drawer, #play .scene-action-panel { top: 49px; bottom: 49px; right: 8px; max-width: calc(100% - 16px); padding: 9px; width: 240px; border-radius: 9px; }
+  #play .scene-action-panel[data-focus="customer"] { max-height: calc(100% - 98px); }
+  #play .team-drawer, #play .journal-drawer { left: 8px; }
+  #play .scene-drawer h2 { font-size: 18px; }
+  #play .action-feedback { bottom: 48px; max-width: 85%; font-size: 8px; padding: 3px 6px; }
+  #play .manager-work { top: 48px; left: 8px; font-size: 8px; }
+}
+.welcome-sign { padding: 0 25px 0 12px; gap: 18px; }
+.welcome-sign > img { width: clamp(85px, 9vw, 145px); height: clamp(110px, 12vw, 190px); object-fit: contain; align-self: stretch; }
+.welcome-sign > span { padding: 18px 0; }
+@media (max-width: 760px) { .welcome-sign { padding-right: 18px; gap: 11px; } .welcome-sign > img { width: 76px; height: 108px; } }
+.primary { background: #65714a; border: 1px solid #485535; border-radius: 11px; box-shadow: 0 2px 0 #485535; min-height: 49px; padding: 11px 18px; font-size: 14px; }
+.primary:hover:not(:disabled) { background: #758155; box-shadow: 0 2px 0 #485535; transform: none; }
+.primary .button-art { display: none; }
+.primary::before { content: "▷"; font-size: 20px; line-height: 1; }
+#newGameDialog .primary::before { content: none; }
+#play .hud-tool > svg { width: 15px; height: 15px; vertical-align: middle; margin-right: 3px; color: #65714a; }

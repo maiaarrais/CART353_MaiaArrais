@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Little Café</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="game-ui.css">
+  <link rel="stylesheet" href="immersive.css">
 </head>
 <body>
   <section id="scenario" class="screen active" aria-labelledby="missionTitle">
@@ -15,7 +17,7 @@
     <main class="briefing-layout">
       <div class="welcome-art">
         <img src="assets/scene.png" alt="A warm wooden café with an olive green counter and leafy plants.">
-        <span class="art-caption">A little space. A café of your own.</span>
+        <div class="welcome-sign"><img src="assets/banner-coffee.svg" alt="Coffee pouring into a cream cup held in a hand with an olive sleeve."><span>Little Café<small>A little space. A café of your own.</small></span></div><span class="art-caption">Est. today · Made with care</span>
       </div>
       <div class="briefing-paper">
         <p class="eyebrow">Your daily brief · Day <span id="missionDay">1</span></p>
@@ -23,12 +25,14 @@
         <p id="missionDescription" class="intro"></p>
         <ul id="missionGoals" class="mission-goals" aria-label="Today's goals"></ul>
         <p class="hint"><span>In the neighbourhood today · <b id="trendTitle"></b></span><span id="trendText"></span></p>
-        <p class="mission-reward">Complete all three goals for an extra +0.25 ★ rating.</p>
-        <p class="hint"><span>A little advice</span><span id="missionHint"></span></p>
-        <button class="primary" onclick="showScreen('setup')">Prepare your café <span aria-hidden="true">→</span></button>
+        <p class="mission-reward">Three goals · +0.25 ★</p>
+        <details class="brief-advice"><summary>A little advice</summary><p id="missionHint"></p></details>
+        <p id="resumeSummary" class="resume-summary" role="status" hidden></p>
+        <button id="resumeShiftButton" class="primary" onclick="resumeDay()" hidden>Resume shift</button>
+        <button id="prepareCafeButton" class="primary" onclick="showScreen('setup')"><img class="button-art" src="assets/ui-play.svg" alt=""> Prepare café</button>
+        <button class="new-game-button" onclick="requestNewGame()">New game <span aria-hidden="true">↺</span></button>
       </div>
     </main>
-    <p class="page-note">Manage your café, be ready to see the results.</p>
   </section>
 
   <section id="setup" class="screen" aria-labelledby="setupTitle">
@@ -37,7 +41,7 @@
       <div class="header-status"><span class="step-label">02 / Before opening · Day <span id="setupDay">1</span></span><div id="setupLives" class="life-meter" role="img" aria-label="5 of 5 lives remaining"></div></div>
     </header>
     <div class="setup-heading">
-      <div><h1 id="setupTitle">Make room for a good day.</h1></div>
+      <div><h1 id="setupTitle">Before the first cup.</h1></div>
       <div class="budget-total"><span>Available to spend</span><strong>$<span id="budget">150</span></strong></div>
     </div>
     <section class="setup-mission" aria-labelledby="setupMissionName">
@@ -81,6 +85,7 @@
         </section>
       </div>
       <aside class="setup-sidebar" aria-label="Shop and café settings">
+        <section class="shift-planner" aria-labelledby="shiftTitle"><div class="section-heading"><h2 id="shiftTitle">Today’s team</h2><strong id="shiftTotal"></strong></div><div id="shiftRoster"></div><small id="shiftNote"></small><details class="wage-help"><summary>Shift pay</summary><p>$4 per barista to start. Every 4 full shifts earns a $1 raise, up to $7. Pay is booked on opening, including early closing. Tap a barista to give them the day off; you can work solo.</p></details></section>
         <div class="setup-settings">
           <h2>Today’s atmosphere</h2>
           <label for="price">Coffee price <strong>$<span id="priceValue">5</span></strong></label>
@@ -89,21 +94,21 @@
           <label for="music">Music volume <strong><span id="musicValue">3</span>/10</strong></label>
           <input type="range" id="music" min="0" max="10" value="3">
         </div>
-        <details class="shop-prep">
+        <details class="shop-prep" open>
           <summary><span>Supplies</span><small id="shopStockSummary"></small></summary>
           <div class="counter-prep"><div id="setupSupplies"></div><p class="muted">Unused supplies carry over.</p></div>
         </details>
-        <details class="shop-prep">
+        <details class="shop-prep" open>
           <summary><span>Today’s special</span><small id="shopSpecialSummary">Usual menu</small></summary>
           <div class="counter-prep">
-          <label for="specialKind">Offer</label><select id="specialKind" onchange="setDailySpecial()"><option value="none">Usual menu only</option><option value="quick">Express espresso</option><option value="pastry">Coffee + pastry</option></select>
+          <div id="specialCards" class="special-cards" role="group" aria-label="Choose today’s special"></div><label class="visually-hidden" for="specialKind">Offer</label><select hidden id="specialKind" onchange="setDailySpecial()"><option value="none">Usual menu only</option><option value="quick">Express espresso</option><option value="pastry">Coffee + pastry</option></select>
           <div class="special-fields"><label for="specialPrice">Price ($)<input id="specialPrice" type="number" min="2" max="12" step="1" value="4" onchange="setDailySpecial()"></label><label for="specialLimit">Quantity<input id="specialLimit" type="number" min="1" max="10" step="1" value="5" onchange="setDailySpecial()"></label></div>
           <p id="specialDescription" class="muted"></p>
           </div>
         </details>
         <footer class="setup-actions">
           <p id="message" role="status"></p>
-          <button class="primary" onclick="startDay()">Open the doors <span aria-hidden="true">→</span></button>
+          <button id="openCafeButton" class="primary" onclick="startDay()"><img class="button-art" src="assets/ui-play.svg" alt=""> Open café</button>
         </footer>
       </aside>
     </main>
@@ -112,26 +117,58 @@
   <section id="play" class="screen" aria-label="Café gameplay">
     <div class="game-layout">
       <header class="game-header">
-        <div class="game-heading"><span class="wordmark">Little Café<span class="wordmark-dot">.</span></span><p id="activeMission"></p><p id="phaseLine"><b id="phaseName"></b> · <span id="trendName"></span></p></div>
+        <div class="game-heading"><span class="wordmark">Little Café<span class="wordmark-dot">.</span></span><p id="activeMission"></p></div>
         <div class="game-header-right"><div id="playLives" class="life-meter" role="img" aria-label="5 of 5 lives remaining"></div>
-        <div class="game-stats" aria-label="Today's progress">
-          <div class="time-stat"><span>Time left</span><strong><span id="time">60</span><small>s</small></strong></div>
-          <div><span>Earnings</span><strong>$<span id="sales">0</span><small> / $<span id="salesGoal">20</span></small></strong></div>
-          <div><span id="happyLabel">Happy visits</span><strong><span id="happy">0</span><small> / <span id="happyGoal">3</span></small></strong></div>
-        </div>
+
         </div>
       </header>
-      <div class="manager-toolbar">
-        <button id="pauseButton" onclick="togglePause()">⏸ Pause</button>
-        <label>Pace <select id="speedControl" onchange="gameSpeed = Number(this.value)"><option value="0.65">Slow</option><option value="1">Normal</option></select></label>
-        <button id="missionProgressButton" onclick="openFocus('mission')">☕ Mission 0/3</button>
-        <button id="counterStatus" onclick="openFocus('machine')">Counter supplies & tray</button>
-        <button id="roomStatus" onclick="openFocus('noise')" aria-label="Manage room noise" aria-controls="noiseControls">♫ <span id="liveNoiseLabel">Quiet</span></button>
-      </div>
-      <div id="managerWork" class="manager-work" hidden><span id="managerTaskName"></span><progress id="managerTaskProgress" value="0" max="100" aria-label="Your task progress"></progress></div>
+
+
       <div class="room-workspace">
         <main id="cafeArea" class="cafe-area">
           <div id="sceneStage" class="scene-stage">
+            <div class="scene-top"><div class="scene-day"><p id="phaseLine"><b id="phaseName"></b> · <span id="trendName"></span></p></div><div class="game-stats" aria-label="Today's progress">
+          <div class="time-stat"><span>Time left</span><strong><span id="time">60</span><small>s</small></strong></div>
+          <div><span>Earnings</span><strong>$<span id="sales">0</span><small> / $<span id="salesGoal">20</span></small></strong></div>
+          <div><span id="happyLabel">Happy visits</span><strong><span id="happy">0</span><small> / <span id="happyGoal">3</span></small></strong></div>
+        </div></div><div class="manager-toolbar">
+        <button id="pauseButton" class="wood-control" onclick="togglePause()" aria-label="Pause game" title="Pause game"><span aria-hidden="true">Ⅱ</span></button>
+        <label>Pace <select id="speedControl" onchange="gameSpeed = Number(this.value)"><option value="0.65">Slow</option><option value="1">Normal</option></select></label>
+        <button id="missionProgressButton" class="wood-control mission-control" onclick="openFocus('mission')">☕ Mission 0/3</button>
+        <button id="counterStatus" class="counter-control" onclick="openFocus('machine')" aria-label="Counter supplies and tray"><img src="assets/ui-cups.svg" alt=""><span>Supplies</span></button>
+        <button id="roomStatus" class="room-control" onclick="openFocus('noise')" aria-label="Manage room noise" aria-controls="noiseControls">♫ <span id="liveNoiseLabel">Quiet</span></button>
+      <button class="wood-control" onclick="toggleFullscreen()" aria-label="Toggle fullscreen" title="Fullscreen"><span aria-hidden="true">⛶</span></button><button id="attentionToggle" class="hud-tool" onclick="toggleSceneDrawer('attention')" aria-expanded="false" aria-controls="attentionDrawer" title="Guests and requests"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18V3l10-1v16M2 18h16M14 4h3v14"/><circle cx="11" cy="10" r=".7"/></svg> Board <b id="attentionCount">0</b></button><button id="teamToggle" class="hud-tool" onclick="toggleSceneDrawer('team')" aria-expanded="false" aria-controls="teamDrawer">Team</button><button id="journalToggle" class="hud-tool" onclick="toggleSceneDrawer('journal')" aria-expanded="false" aria-controls="journalDrawer" aria-label="Café journal" title="Café journal">☷</button></div><div id="managerWork" class="manager-work" hidden><span id="managerTaskName"></span><progress id="managerTaskProgress" value="0" max="100" aria-label="Your task progress"></progress></div><aside id="attentionDrawer" class="attention-panel scene-drawer" hidden aria-label="Needs attention">
+          <div class="drawer-heading"><h2>At the café</h2><button onclick="closeSceneDrawer()" aria-label="Close guest board">×</button></div>
+          <section id="seatingPlanner" class="seating-planner" hidden aria-labelledby="seatingPlannerTitle">
+            <button class="text-button" onclick="openFocus('none');toggleSceneDrawer('attention')">← Back to the waiting list</button>
+            <h3 id="seatingPlannerTitle">Seating forecast</h3>
+            <div id="seatingOptions"></div>
+          </section>
+          <section class="waiting-room" aria-label="Waiting parties"><h3>🚪 At the door</h3><div id="waitingList"></div></section>
+          <section class="inbox" aria-labelledby="inboxTitle"><h3 id="inboxTitle">💬 Requests <small id="inboxCount"></small></h3><div id="inboxList"></div></section>
+          <section class="board" aria-labelledby="boardTitle"><h3 id="boardTitle">🔖 Bookings</h3><div id="boardList"></div></section>
+          <section aria-label="Problems to handle"><h3>On the floor</h3><div id="problemList"></div></section>
+          <section aria-label="Customer concerns"><h3>⚑ In the room</h3><div id="concernList"></div></section>
+        </aside><section id="teamDrawer" class="scene-drawer team-drawer" hidden aria-label="Your team"><div class="drawer-heading"><h2>Your team</h2><button onclick="closeSceneDrawer()" aria-label="Close team">×</button></div><span id="shiftPaid" class="shift-paid"></span><div class="staff-row" id="staffRow" aria-label="Staff"></div></section><section id="journalDrawer" class="scene-drawer journal-drawer" hidden aria-label="Café journal"><div class="drawer-heading"><h2>Café journal</h2><button onclick="closeSceneDrawer()" aria-label="Close journal">×</button></div><div class="game-drawers"><details><summary>Room overview</summary><div id="roomOverview" class="table-actions" aria-label="Select a table"></div></details>
+        <details id="dayDetails"><summary>Day details</summary><div class="identity-bar"><span>Café identity</span><div class="identity-track"><i id="id-student" style="background:#90a8bb">Students</i><i id="id-social" style="background:#d99c88">Social</i><i id="id-regular" style="background:#d6b274">Regulars</i></div></div><div class="detail-stats">
+          <div><span>Orders served</span><strong id="served">0</strong></div>
+          <div><span>Turned away</span><strong id="turnedAway">0</strong></div>
+          <div><span>Noise level</span><strong id="noise">0</strong></div>
+          <div><span id="liveSatisfactionLabel">Visit satisfaction</span><strong><span id="liveSatisfaction">0</span>% <small>/ <span id="satisfactionGoal">70</span>%</small></strong></div>
+        </div><p class="muted">Happy visits and satisfaction count when customers finish their visit. Water costs are included in earnings.</p></details>
+        <details id="eventHistory"><summary>Event history</summary><p id="gameMessage">The doors are open.</p><div id="eventLog"></div></details>
+        <details><summary>How to play</summary><p>Read the neighbourhood event before opening each day. Exam week and rainy days set study goals; a street festival sets social buzz goals. Other days call for a balanced café. The same event shapes the arriving crowd and today’s mission. Study comfort follows students’ time with low noise, little distraction and no connection problems. Social buzz follows social guests’ time chatting with their group, enjoying nearby social company or live music at a comfortable lively volume. Focused missions count happy visits from that crowd. Complete all three goals for an extra 0.25 stars alongside guest reviews, capped at five. Your five heart icons are lives. Meet all three mission goals to restore one. Miss two or three goals to lose one; missing just one leaves lives unchanged. At zero, choose one keepsake and restart on Day 1.</p><p>Room symbols: brief hearts or study marks show helpful neighbours; exclamation marks show distraction. Bright connections and signed mood segments appear when an effect starts, then fade. Hover or focus a seating option to preview a named consequence. Small filling cups show brewing; checks mark ready drinks. Patience rings appear when a guest is selected or needs attention. Olive links mean good company; rust links mean distraction. Warm floor shading indicates noise. Bookmarks mark reserved tables. A ring and countdown beside a warning show cleaning or repair progress.</p><p>Choose a waiting group, then a highlighted table or a table button. Drag any seated guest to a highlighted table to move their whole party. Time is held while dragging; release outside a table or press Escape to cancel. Moving costs 4 mood per guest, keeps their drinks, and leaves the old table dirty. You can also move parties using the menu under Other actions. Staff walk around furniture to take orders, collect drinks, deliver them, and clean tables. Task timers for repairs begin when the assigned person arrives. The machine brews automatically when supplies are available. Use Rest on a barista’s card for a 10-second break that recovers up to 40 energy. Resting staff stop taking orders, delivering and cleaning; fatigue below 60% increases mistakes. Energy is spent on completed work. Breaks also clear a grumpy mood. Hover or select a table to see its occupancy. Click guests to see their party’s drinks and relevant actions. The machine opens the counter: use Supplies to restock, Tray to load or deliver, Special to manage the offer, and Orders to see named drinks. Pick up a ready order to highlight its recipient, then click that guest or Deliver. Your tray holds up to three drinks. Load it at the counter, then click a highlighted table or its Serve button to deliver that table's drinks. Staff leave carried drinks alone. Cups, milk and pastries are finite: restock at the counter or pay extra for delivery. Specials change arrivals and visit length. Student visits last at most 20 seconds after their first drink. Content students may ask for one more tea or espresso; Wi-Fi makes this more likely. Follow-up drinks keep the original departure time. Click a spill or warning marker to handle it yourself or delegate. Your physical tasks take time, while seating and decisions remain available. Unfinished supply orders are refunded at closing. A $2 water jug refills patience for the waiting guests at that table, once per guest. Larger parties get extra waiting time; their first delivery gives friends still waiting a short grace period. Staff carry up to three ready drinks to the same table per trip, and first drinks take priority over optional refills unless you explicitly prioritize another order. Water is unavailable while you are doing a physical task; asking a social party for quiet reduces noise for 12 seconds. Open the noise button above the room to adjust music, quiet individual parties, choose one quiet table, or pause new walk-ins for 12 seconds. A quiet table reduces local noise by 4 and dampens distraction, but social guests lose their buzz and 1.2 mood per second there. Door holds have a 30-second cooldown and do not stop existing waiting guests or bookings. Bookings and requests open here too. Pause freezes timers while you decide.</p></details>
+      </div><div id="roomInsights" class="room-insights" aria-label="Live table relationships"></div><div class="visual-legend compact-legend" aria-label="Room status key">
+            <span title="Drag a guest to move their party">↔ Move</span>
+            <span title="A filling cup shows brewing progress">☕ Brewing</span>
+            <span title="A check marks a drink ready for delivery">✓ Ready</span>
+            <span title="Patience rings appear for selected guests or urgent waits">◔ Patience</span>
+            <span class="company-key" title="Olive connections show helpful company">+ Company</span>
+            <span class="distraction-key" title="Rust warnings show a problem or distraction">! Needs help</span>
+          </div><footer class="game-footer">
+
+        <button class="text-button" onclick="endDay()">Close early</button>
+      </footer></section><p id="actionFeedback" class="action-feedback" role="status" aria-live="polite">Choose a waiting group to seat them.</p><p id="dragHint" class="drag-hint" role="status" hidden></p>
             <canvas id="cafeCanvas" width="1000" height="542" aria-label="Drag a guest to another table to move their whole party. Click guests or tables for actions, or the machine for drink orders."></canvas>
             <div id="seatingPreviewTip" class="seating-preview-tip" hidden role="status" aria-live="polite"></div>
             <section id="problemPopover" class="problem-popover" hidden aria-labelledby="problemPopoverTitle"></section>
@@ -166,47 +203,16 @@
               </div>
             </section>
           </div>
-          <p id="dragHint" class="drag-hint" role="status" hidden></p>
-          <div id="roomInsights" class="room-insights" aria-label="Live table relationships"></div>
-          <div class="visual-legend compact-legend" aria-label="Room status key">
-            <span title="Drag a guest to move their party">↔ Move</span>
-            <span title="A filling cup shows brewing progress">☕ Brewing</span>
-            <span title="A check marks a drink ready for delivery">✓ Ready</span>
-            <span title="Patience rings appear for selected guests or urgent waits">◔ Patience</span>
-            <span class="company-key" title="Olive connections show helpful company">+ Company</span>
-            <span class="distraction-key" title="Rust warnings show a problem or distraction">! Needs help</span>
-          </div>
-          <div class="staff-row" id="staffRow" aria-label="Staff"></div>
-        </main>
-        <aside class="attention-panel" aria-label="Needs attention">
-          <h2>Needs attention</h2>
-          <section id="seatingPlanner" class="seating-planner" hidden aria-labelledby="seatingPlannerTitle">
-            <button class="text-button" onclick="openFocus('none')">← Back to the waiting list</button>
-            <h3 id="seatingPlannerTitle">Seating forecast</h3>
-            <div id="seatingOptions"></div>
-          </section>
-          <section class="waiting-room" aria-label="Waiting parties"><h3>🚪 At the door</h3><div id="waitingList"></div></section>
-          <section class="inbox" aria-labelledby="inboxTitle"><h3 id="inboxTitle">💬 Requests <small id="inboxCount"></small></h3><div id="inboxList"></div></section>
-          <section class="board" aria-labelledby="boardTitle"><h3 id="boardTitle">🔖 Bookings</h3><div id="boardList"></div></section>
-          <section aria-label="Problems to handle"><h3>On the floor</h3><div id="problemList"></div></section>
-          <section aria-label="Customer concerns"><h3>⚑ In the room</h3><div id="concernList"></div></section>
-        </aside>
-      </div>
-      <p id="actionFeedback" class="action-feedback" role="status" aria-live="polite">Choose a waiting group to seat them.</p>
-      <footer class="game-footer">
 
-        <button class="text-button" onclick="endDay()">Close early</button>
-      </footer>
-      <div class="game-drawers"><details><summary>Room overview</summary><div id="roomOverview" class="table-actions" aria-label="Select a table"></div></details>
-        <details id="dayDetails"><summary>Day details</summary><div class="identity-bar"><span>Café identity</span><div class="identity-track"><i id="id-student" style="background:#90a8bb">Students</i><i id="id-social" style="background:#d99c88">Social</i><i id="id-regular" style="background:#d6b274">Regulars</i></div></div><div class="detail-stats">
-          <div><span>Orders served</span><strong id="served">0</strong></div>
-          <div><span>Turned away</span><strong id="turnedAway">0</strong></div>
-          <div><span>Noise level</span><strong id="noise">0</strong></div>
-          <div><span id="liveSatisfactionLabel">Visit satisfaction</span><strong><span id="liveSatisfaction">0</span>% <small>/ <span id="satisfactionGoal">70</span>%</small></strong></div>
-        </div><p class="muted">Happy visits and satisfaction count when customers finish their visit. Water costs are included in earnings.</p></details>
-        <details id="eventHistory"><summary>Event history</summary><p id="gameMessage">The doors are open.</p><div id="eventLog"></div></details>
-        <details><summary>How to play</summary><p>Read the neighbourhood event before opening each day. Exam week and rainy days set study goals; a street festival sets social buzz goals. Other days call for a balanced café. The same event shapes the arriving crowd and today’s mission. Study comfort follows students’ time with low noise, little distraction and no connection problems. Social buzz follows social guests’ time chatting with their group, enjoying nearby social company or live music at a comfortable lively volume. Focused missions count happy visits from that crowd. Complete all three goals for an extra 0.25 stars alongside guest reviews, capped at five. Your five heart icons are lives. Meet all three mission goals to restore one. Miss two or three goals to lose one; missing just one leaves lives unchanged. At zero, choose one keepsake and restart on Day 1.</p><p>Room symbols: brief hearts or study marks show helpful neighbours; exclamation marks show distraction. Bright connections and signed mood segments appear when an effect starts, then fade. Hover or focus a seating option to preview a named consequence. Small filling cups show brewing; checks mark ready drinks. Patience rings appear when a guest is selected or needs attention. Olive links mean good company; rust links mean distraction. Warm floor shading indicates noise. Bookmarks mark reserved tables. A ring and countdown beside a warning show cleaning or repair progress.</p><p>Choose a waiting group, then a highlighted table or a table button. Drag any seated guest to a highlighted table to move their whole party. Time is held while dragging; release outside a table or press Escape to cancel. Moving costs 4 mood per guest, keeps their drinks, and leaves the old table dirty. You can also move parties using the menu under Other actions. Staff walk around furniture to take orders, collect drinks, deliver them, and clean tables. Task timers for repairs begin when the assigned person arrives. The machine brews automatically when supplies are available. Use Rest on a barista’s card for a 10-second break that recovers up to 40 energy. Resting staff stop taking orders, delivering and cleaning; fatigue below 60% increases mistakes. Energy is spent on completed work. Breaks also clear a grumpy mood. Hover or select a table to see its occupancy. Click guests to see their party’s drinks and relevant actions. The machine opens the counter: use Supplies to restock, Tray to load or deliver, Special to manage the offer, and Orders to see named drinks. Pick up a ready order to highlight its recipient, then click that guest or Deliver. Your tray holds up to three drinks. Load it at the counter, then click a highlighted table or its Serve button to deliver that table's drinks. Staff leave carried drinks alone. Cups, milk and pastries are finite: restock at the counter or pay extra for delivery. Specials change arrivals and visit length. Student visits last at most 20 seconds after their first drink. Content students may ask for one more tea or espresso; Wi-Fi makes this more likely. Follow-up drinks keep the original departure time. Click a spill or warning marker to handle it yourself or delegate. Your physical tasks take time, while seating and decisions remain available. Unfinished supply orders are refunded at closing. A $2 water jug refills patience for the waiting guests at that table, once per guest. Larger parties get extra waiting time; their first delivery gives friends still waiting a short grace period. Staff carry up to three ready drinks to the same table per trip, and first drinks take priority over optional refills unless you explicitly prioritize another order. Water is unavailable while you are doing a physical task; asking a social party for quiet reduces noise for 12 seconds. Open the noise button above the room to adjust music, quiet individual parties, choose one quiet table, or pause new walk-ins for 12 seconds. A quiet table reduces local noise by 4 and dampens distraction, but social guests lose their buzz and 1.2 mood per second there. Door holds have a 30-second cooldown and do not stop existing waiting guests or bookings. Bookings and requests open here too. Pause freezes timers while you decide.</p></details>
+
+
+
+        </main>
+
       </div>
+
+
+
     </div>
   </section>
 
@@ -219,6 +225,7 @@
       <p id="resultMessage" class="muted"></p>
       <div id="resultGoals" class="result-goals"></div>
       <p id="missionRatingReward" class="mission-rating-reward" hidden></p>
+      <div id="payrollReceipt" class="payroll-receipt"></div>
       <div class="receipt-total"><span>Money for your next day</span><strong>$<span id="resultMoney">0</span></strong></div>
       <section id="emergenceSummary" class="emergence-summary" hidden aria-labelledby="emergenceSummaryTitle">
         <h2 id="emergenceSummaryTitle">Moments that shaped the day</h2>
@@ -249,6 +256,7 @@
       <button id="restartFresh" class="primary" onclick="restartWithKeepsake('none')" hidden>Begin again <span aria-hidden="true">→</span></button>
     </main>
   </section>
+  <dialog id="newGameDialog" aria-labelledby="newGameTitle"><form method="dialog"><p class="eyebrow">A fresh pot</p><h2 id="newGameTitle">Start a new café?</h2><p>Your saved progress will be cleared. Begin on Day 1 with $150, five hearts and your original team.</p><div class="reset-actions"><button value="cancel" autofocus>Keep my café</button><button class="primary" value="reset" onclick="startNewGame()">Start new game</button></div></form></dialog>
   <script src="script.js"></script>
 </body>
 </html>
